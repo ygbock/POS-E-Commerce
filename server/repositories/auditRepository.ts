@@ -309,7 +309,7 @@ export class AuditRepository {
       `SELECT * FROM audit_events
        WHERE ${whereClause}
        ORDER BY timestamp DESC, id DESC
-       LIMIT ${paginationParams.length - 1} OFFSET ${paginationParams.length}`,
+       LIMIT $${paginationParams.length - 1} OFFSET $${paginationParams.length}`,
       paginationParams
     );
 
