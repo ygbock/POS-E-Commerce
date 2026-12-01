@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createIsolatedTestClient } from '../server/db/client';
 import { runMigrations } from '../server/db/migrator';
+import { SubscriptionRepository } from '../server/repositories/subscriptionRepository';
 import { SubscriptionService } from '../server/services/subscriptionService';
 import { SubscriptionRepository } from '../server/repositories/subscriptionRepository';
 
