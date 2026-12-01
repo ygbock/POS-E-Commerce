@@ -56,11 +56,8 @@ export class SubscriptionService {
     db?: DatabaseClient
   ) {
     this.db = db;
-<<<<<<< Updated upstream
     // Keep injected isolated/test clients inside the dependency graph instead of
     // accidentally constructing a repository backed by the process-wide singleton.
-=======
->>>>>>> Stashed changes
     this.repository = repository || (db ? new SubscriptionRepository(db) : new SubscriptionRepository());
   }
 
