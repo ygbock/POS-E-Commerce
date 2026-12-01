@@ -97,7 +97,7 @@ export const AdminMobileBottomNav: React.FC<AdminMobileBottomNavProps> = ({
         const Icon = item.icon;
         const isActive =
           activeTab === item.id ||
-          (item.id === 'products' && (activeTab === 'stock' || activeTab === 'catalog'));
+          (item.id === 'products' && ['stock', 'catalog', 'inventory', 'movements', 'transfers', 'stocktaking', 'warehouse'].includes(activeTab));
 
         return (
           <button

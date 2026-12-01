@@ -254,7 +254,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
               <Package className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
                   Product Workspace
                 </h1>
@@ -271,7 +271,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
         </div>
 
         {/* Global Catalog Action Controls */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full lg:w-auto shrink-0">
           <button
             onClick={() => handleOpenBarcode(products[0])}
             className="px-3 sm:px-4 py-2 sm:py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold border border-slate-200/80 dark:border-slate-700 transition-all flex items-center gap-2 cursor-pointer min-h-[38px]"
@@ -608,7 +608,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
               {viewMode === 'table' && (
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
                   {/* Table for screens >= sm */}
-                  <div className="hidden sm:block overflow-x-auto custom-scrollbar">
+                  <div className="hidden lg:block overflow-x-auto custom-scrollbar">
                     <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
                       <thead className="bg-slate-50 dark:bg-slate-850 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-slate-800">
                         <tr>
@@ -896,7 +896,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
                   </div>
 
                   {/* Mobile Product Card List (Visible on screens < sm or in Cards view mode) */}
-                  <div className="block sm:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 lg:hidden">
                     {filteredProducts.map((product) => {
                       const prices = product.variants.map((v) => v.retailPrice);
                       const minPrice = Math.min(...prices);
@@ -907,7 +907,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
                       );
 
                       return (
-                        <div key={product.id} className="p-3.5 space-y-3">
+                        <div key={product.id} className="p-3.5 space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                           <div className="flex items-start space-x-3">
                             <img
                               src={product.images[0]}
@@ -1061,11 +1061,46 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
               </div>
 
               <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-                {/* Mobile Touch Table Swipe Indicator */}
-                <div className="block sm:hidden bg-slate-50 dark:bg-slate-850 border-b border-slate-100 dark:border-slate-800 py-1.5 px-3 text-center text-[10px] text-slate-500 dark:text-slate-400 font-medium select-none tracking-wide animate-pulse">
-                  Swipe horizontally to view full matrix ↔
+                {/* Mobile & Tablet Variants Cards (< lg) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 lg:hidden">
+                  {allFlattenedVariants.length === 0 ? (
+                    <div className="col-span-full py-10 text-center text-xs text-slate-500">
+                      No matching variants found.
+                    </div>
+                  ) : (
+                    allFlattenedVariants.map(({ product, variant }) => (
+                      <div key={variant.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900 dark:text-white truncate">{variant.name}</p>
+                            <p className="text-[11px] text-slate-400 truncate">{product.name} ({product.category})</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenBarcode(product, variant)}
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 text-[11px] font-bold cursor-pointer shrink-0"
+                          >
+                            Print Tag
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 font-mono text-[11px] bg-slate-50 dark:bg-slate-800/50 rounded-lg p-2">
+                          <div><span className="text-slate-400 font-sans block text-[10px]">SKU</span><span className="text-sky-500 font-bold">{variant.sku}</span></div>
+                          <div><span className="text-slate-400 font-sans block text-[10px]">Barcode</span><span className="text-slate-600 dark:text-slate-300">{variant.barcode || '—'}</span></div>
+                          <div><span className="text-slate-400 font-sans block text-[10px]">Cost</span><span className="text-slate-600 dark:text-slate-300">{formatCurrency(variant.costPrice)}</span></div>
+                          <div><span className="text-slate-400 font-sans block text-[10px]">Retail</span><span className="font-bold text-slate-900 dark:text-white">{formatCurrency(variant.retailPrice)}</span></div>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {locations.map((loc) => (
+                            <span key={loc.id} className="text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                              {loc.name.split(' ')[0]}: <b className="text-slate-900 dark:text-white">{variant.stockByLocation?.[loc.id] ?? 0}</b>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
-                <div className="overflow-x-auto custom-scrollbar">
+                <div className="hidden lg:block overflow-x-auto custom-scrollbar">
                   <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
                     <thead className="bg-slate-50 dark:bg-slate-850 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-slate-800">
                       <tr>
@@ -1128,7 +1163,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
           {/* WORKSPACE TAB 3: INVENTORY DETAILED MATRIX */}
           {activeWorkspaceTab === 'inventory' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-1">
                   <p className="text-[10px] uppercase font-bold text-slate-400">Total System Units</p>
                   <p className="text-2xl font-black text-slate-900 dark:text-white font-mono">{totalUnitsInStock}</p>
@@ -1147,11 +1182,51 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
               </div>
 
               <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-                {/* Mobile Touch Table Swipe Indicator */}
-                <div className="block sm:hidden bg-slate-50 dark:bg-slate-850 border-b border-slate-100 dark:border-slate-800 py-1.5 px-3 text-center text-[10px] text-slate-500 dark:text-slate-400 font-medium select-none tracking-wide animate-pulse">
-                  Swipe horizontally to view full stock breakdown ↔
+                {/* Mobile & Tablet Inventory Cards (< lg) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 lg:hidden">
+                  {allFlattenedVariants.length === 0 ? (
+                    <div className="col-span-full py-10 text-center text-xs text-slate-500">
+                      No matching inventory items found.
+                    </div>
+                  ) : (
+                    allFlattenedVariants.map(({ product, variant, totalStock }) => (
+                      <div key={variant.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900 dark:text-white truncate">{product.name}</p>
+                            <p className="text-[11px] text-slate-400 truncate">{variant.name} · <span className="font-mono text-sky-500 font-bold">{variant.sku}</span></p>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                              totalStock === 0
+                                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
+                                : totalStock <= 15
+                                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                            }`}
+                          >
+                            {totalStock === 0 ? 'Out of Stock' : totalStock <= 15 ? 'Low Stock' : 'In Stock'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                          {locations.map((loc) => (
+                            <div key={loc.id} className="rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 px-2 py-1.5 min-w-0">
+                              <span className="text-[10px] text-slate-400 block truncate">{loc.name}</span>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white">{variant.stockByLocation?.[loc.id] ?? 0}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <span className="text-[11px] text-slate-500 font-semibold">Total Available</span>
+                          <span className="font-mono font-black text-sm text-slate-900 dark:text-white">
+                            {totalStock} {product.unit || 'units'}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
-                <div className="overflow-x-auto custom-scrollbar">
+                <div className="hidden lg:block overflow-x-auto custom-scrollbar">
                   <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
                     <thead className="bg-slate-50 dark:bg-slate-850 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-slate-800">
                       <tr>
@@ -1217,7 +1292,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
                   </p>
                 </div>
                 {/* Margin Filter Buttons */}
-                <div className="p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center text-xs font-bold overflow-x-auto">
+                <div className="p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-wrap items-center gap-1 text-xs font-bold w-full sm:w-auto">
                   <button
                     onClick={() => setMarginFilter('All')}
                     className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
@@ -1262,11 +1337,43 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
               </div>
 
               <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-                {/* Mobile Touch Table Swipe Indicator */}
-                <div className="block sm:hidden bg-slate-50 dark:bg-slate-850 border-b border-slate-100 dark:border-slate-800 py-1.5 px-3 text-center text-[10px] text-slate-500 dark:text-slate-400 font-medium select-none tracking-wide animate-pulse">
-                  Swipe horizontally to view full pricing details ↔
+                {/* Mobile & Tablet Pricing Cards (< lg) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 lg:hidden">
+                  {allFlattenedVariants.length === 0 ? (
+                    <div className="col-span-full py-10 text-center text-xs text-slate-500">
+                      No matching variants found.
+                    </div>
+                  ) : (
+                    allFlattenedVariants.map(({ product, variant, marginDollars, marginPercent, markupPercent }) => (
+                      <div key={variant.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900 dark:text-white truncate">{variant.name}</p>
+                            <p className="text-[11px] text-slate-400 truncate">{product.name} · <span className="font-mono text-sky-500 font-bold">{variant.sku}</span></p>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                              marginPercent >= 50
+                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                                : marginPercent >= 20
+                                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20'
+                                : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
+                            }`}
+                          >
+                            {marginPercent.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 font-mono text-[11px] bg-slate-50 dark:bg-slate-800/50 rounded-lg p-2">
+                          <div><span className="text-slate-400 font-sans block text-[10px]">Cost</span><span>{formatCurrency(variant.costPrice)}</span></div>
+                          <div><span className="text-slate-400 font-sans block text-[10px]">Retail</span><span className="font-bold text-slate-900 dark:text-white">{formatCurrency(variant.retailPrice)}</span></div>
+                          <div><span className="text-slate-400 font-sans block text-[10px]">Gross Profit</span><span className="font-bold text-emerald-600 dark:text-emerald-400">+{formatCurrency(marginDollars)}</span></div>
+                          <div><span className="text-slate-400 font-sans block text-[10px]">Markup</span><span className="font-bold text-slate-600 dark:text-slate-300">{markupPercent.toFixed(1)}%</span></div>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
-                <div className="overflow-x-auto custom-scrollbar">
+                <div className="hidden lg:block overflow-x-auto custom-scrollbar">
                   <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
                     <thead className="bg-slate-50 dark:bg-slate-850 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-slate-800">
                       <tr>

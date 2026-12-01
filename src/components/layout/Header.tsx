@@ -134,7 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         ) : (
           <>
-            <div className="flex items-center space-x-2 sm:space-x-3 bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-150 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full w-32 xs:w-44 sm:w-72 md:w-80 lg:w-96 border border-transparent dark:border-slate-700">
+            <div className="flex items-center space-x-2 sm:space-x-3 bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-150 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full flex-1 min-w-0 max-w-[180px] sm:max-w-xs md:max-w-sm lg:max-w-md border border-transparent dark:border-slate-700">
               <Search className="w-4 h-4 text-slate-400 flex-shrink-0" />
               <input
                 type="text"
