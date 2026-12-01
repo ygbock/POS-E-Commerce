@@ -353,7 +353,7 @@ const MainLayout: React.FC = () => {
       />
 
       {/* Main Column Container */}
-      <div className="flex-1 flex flex-col overflow-hidden relative">
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
         {/* Top Admin Header (Now scoped within the right column) */}
         <Header
           activeTab={activeTab}
@@ -364,7 +364,7 @@ const MainLayout: React.FC = () => {
         />
 
         {/* Content Viewport */}
-        <main className="flex-1 overflow-y-auto p-3 sm:p-6 lg:p-8 pb-20 lg:pb-8 custom-scrollbar bg-[#f8fafc] dark:bg-slate-950">
+        <main className="flex-1 overflow-y-auto p-3 sm:p-6 lg:p-8 pb-24 lg:pb-8 custom-scrollbar bg-[#f8fafc] dark:bg-slate-950">
           <div className="max-w-7xl mx-auto space-y-6">
             {activeTab === 'platform-dashboard' && <PlatformDashboard setActiveTab={setActiveTab} />}
             {activeTab === 'tenants' && <TenantManagementView />}

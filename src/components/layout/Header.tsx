@@ -1,13 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Store,
-  Monitor,
   Bell,
   CheckCircle2,
   AlertTriangle,
   Info,
-  MapPin,
-  UserCheck,
   RefreshCw,
   Search,
   Layers,
@@ -17,9 +13,9 @@ import {
   Sun,
   Moon,
   LogOut,
+  Settings,
 } from 'lucide-react';
 import { useCommerce } from '../../context/CommerceContext';
-import { Role } from '../../types';
 import { AppNotification, supportApi } from '../../services/supportApi';
 import { isPlatformRole } from '../platform/platformAccess';
 import { authClient } from '../../services/authClient';
@@ -41,11 +37,6 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const {
     currentRole,
-    setCurrentRole,
-    currentLocationId,
-    setCurrentLocationId,
-    currentLocation,
-    locations,
     notifications,
     markNotificationAsRead,
     clearAllNotifications,
@@ -55,25 +46,73 @@ export const Header: React.FC<HeaderProps> = ({
   } = useCommerce();
 
   const [showNotifs, setShowNotifs] = useState(false);
-  const [showRoleMenu, setShowRoleMenu] = useState(false);
-  const [showLocMenu, setShowLocMenu] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [liveNotifications, setLiveNotifications] = useState<AppNotification[] | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
+  const notifsContainerRef = useRef<HTMLDivElement>(null);
+  const profileContainerRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     let active = true;
-    void supportApi.listNotifications().then((items) => { if (active) setLiveNotifications(items); }).catch(() => undefined);
-    return () => { active = false; };
+    void supportApi.listNotifications().then((items) => {
+      if (active) setLiveNotifications(items);
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
 
+  useEffect(() => {
+    if (!showNotifs && !showProfileMenu) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (showNotifs && notifsContainerRef.current && !notifsContainerRef.current.contains(target)) {
+        setShowNotifs(false);
+      }
+      if (showProfileMenu && profileContainerRef.current && !profileContainerRef.current.contains(target)) {
+        setShowProfileMenu(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowNotifs(false);
+        setShowProfileMenu(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showNotifs, showProfileMenu]);
+
   const notificationItems = liveNotifications ?? notifications.map((n) => ({
-    id: n.id, title: n.title, message: n.message,
+    id: n.id,
+    title: n.title,
+    message: n.message,
     severity: n.severity === 'ERROR' ? 'ERROR' : n.severity === 'WARNING' ? 'WARNING' : n.severity === 'SUCCESS' ? 'SUCCESS' : 'INFO',
-    read_at: n.isRead ? n.timestamp : null, created_at: n.timestamp, notification_type: 'LEGACY',
+    read_at: n.isRead ? n.timestamp : null,
+    created_at: n.timestamp,
+    notification_type: 'LEGACY',
   } as AppNotification));
   const unreadCount = notificationItems.filter((n) => !n.read_at).length;
 
   const isPlatform = isPlatformRole(currentRole);
+
+  const authUser = authClient.getUser();
+  const displayName = authUser?.name?.trim() || authUser?.email?.split('@')[0] || 'Account';
+  const displayEmail = authUser?.email?.trim() || '';
+  const initials = displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join('') || 'U';
 
   const platformTabTitles: Record<string, string> = {
     'platform-dashboard': 'Control Plane Dashboard',
@@ -86,31 +125,25 @@ export const Header: React.FC<HeaderProps> = ({
     'discovery-locations': 'Search Locations (Regions, Districts & Cities)',
   };
 
-  const rolesList: Role[] = [
-    'Super Admin',
-    'Business Owner',
-    'Inventory Manager',
-    'Warehouse Manager',
-    'Cashier',
-    'Store Manager',
-    'Accountant',
-    'E-commerce Customer',
-    'System Owner',
-    'Platform Admin',
-    'Platform Support',
-    'Platform Finance',
-  ];
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await authClient.logout();
+      window.location.reload();
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   return (
-    <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-40 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 shadow-xs flex-shrink-0 transition-colors">
-      {/* Left Menu Toggle + Context / Search Bar */}
-      <div className="flex items-center space-x-2 sm:space-x-4 min-w-0 flex-1">
-        {/* Mobile & Tablet Drawer Menu Toggle */}
+    <header className="h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 sticky top-0 z-40 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 shadow-xs flex-shrink-0 transition-colors">
+      {/* Left: Mobile Drawer Toggle + Search / Platform Context */}
+      <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1">
         <button
           id="btn-mobile-sidebar-toggle"
           type="button"
           onClick={onToggleMobileSidebar}
-          className="lg:hidden inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 hover:text-slate-900 border border-slate-200 dark:border-slate-700 transition-all focus:outline-none focus:ring-2 focus:ring-blue-500/20 flex-shrink-0 cursor-pointer"
+          className="lg:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 flex-shrink-0 cursor-pointer"
           title={isMobileSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
           aria-label={isMobileSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
         >
@@ -128,199 +161,36 @@ export const Header: React.FC<HeaderProps> = ({
                 {platformTabTitles[activeTab] || 'Platform Administration'}
               </h2>
               <p className="hidden md:block text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                Global SaaS governance, tenant operations & marketplace moderation
+                Global SaaS governance, tenant operations &amp; marketplace moderation
               </p>
             </div>
           </div>
         ) : (
-          <>
-            <div className="flex items-center space-x-2 sm:space-x-3 bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-150 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full flex-1 min-w-0 max-w-[180px] sm:max-w-xs md:max-w-sm lg:max-w-md border border-transparent dark:border-slate-700">
-              <Search className="w-4 h-4 text-slate-400 flex-shrink-0" />
-              <input
-                type="text"
-                placeholder="Search SKU..."
-                onClick={onOpenSearch}
-                className="bg-transparent border-none text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 outline-none w-full min-w-0"
-              />
-              <kbd className="hidden sm:inline-block text-[10px] bg-white dark:bg-slate-700 px-1.5 py-0.5 rounded text-slate-400 dark:text-slate-300 border border-slate-200 dark:border-slate-600 font-mono shadow-xs flex-shrink-0">
-                ⌘K
-              </kbd>
-            </div>
-
-            {/* Global Quick Launch buttons (Desktop - Tenant Roles Only) */}
-            <div className="hidden lg:flex items-center space-x-2 pl-2">
-              <button
-                id="btn-quick-pos"
-                onClick={() => {
-                  setActiveTab('pos');
-                  if (currentRole === 'E-commerce Customer') setCurrentRole('Cashier');
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all ${
-                  activeTab === 'pos'
-                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-200'
-                    : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
-                }`}
-              >
-                <Monitor className="w-3.5 h-3.5" />
-                <span>POS Register</span>
-              </button>
-              <button
-                id="btn-quick-storefront"
-                onClick={() => setActiveTab('storefront')}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 shadow-xs"
-                title="Switch to public customer storefront"
-              >
-                <Store className="w-3.5 h-3.5 text-sky-600" />
-                <span>View Live Store</span>
-              </button>
-            </div>
-          </>
+          <div className="flex items-center gap-2 sm:gap-2.5 bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200/60 dark:hover:bg-slate-800 focus-within:bg-white dark:focus-within:bg-slate-900 focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all px-3 sm:px-4 min-h-[44px] sm:min-h-[40px] rounded-xl flex-1 min-w-0 max-w-[180px] sm:max-w-sm md:max-w-md lg:max-w-lg border border-slate-200/70 dark:border-slate-700/80">
+            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 flex-shrink-0" aria-hidden="true" />
+            <input
+              type="text"
+              readOnly
+              placeholder="Search SKU or product..."
+              aria-label="Search SKU or product"
+              onClick={onOpenSearch}
+              className="bg-transparent border-none text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none w-full min-w-0 cursor-pointer"
+            />
+            <kbd className="hidden sm:inline-block text-[10px] bg-white dark:bg-slate-700 px-1.5 py-0.5 rounded text-slate-400 dark:text-slate-300 border border-slate-200 dark:border-slate-600 font-mono shadow-xs flex-shrink-0">
+              ⌘K
+            </kbd>
+          </div>
         )}
       </div>
 
-      {/* Right Controls */}
-      <div className="flex items-center space-x-1.5 sm:space-x-2.5 lg:space-x-3 flex-shrink-0">
-        {isPlatform && (
-          <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
-            <span className="truncate max-w-[140px]">{currentRole}</span>
-          </div>
-        )}
-
-        {/* Branch / Warehouse Selector Badge (Tenant Roles Only) */}
-        {!isPlatform && (
-          <div className="relative">
-            <button
-              id="btn-location-switcher"
-              onClick={() => {
-                setShowLocMenu(!showLocMenu);
-                setShowRoleMenu(false);
-                setShowNotifs(false);
-              }}
-              className="flex items-center space-x-1.5 sm:space-x-2 bg-blue-50 hover:bg-blue-100/80 text-blue-700 px-2.5 sm:px-3 py-1.5 rounded-lg border border-blue-100 text-xs sm:text-sm font-medium transition-colors"
-              title="Switch Operating Branch or Warehouse"
-            >
-              <MapPin className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
-              <span className="font-semibold truncate max-w-[70px] xs:max-w-[110px] sm:max-w-[150px] md:max-w-none">
-                {currentLocation.name}
-              </span>
-              <ChevronDown className="w-3.5 h-3.5 text-blue-500 opacity-70 flex-shrink-0" />
-            </button>
-
-            {showLocMenu && (
-              <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95">
-                <div className="px-3 py-1.5 border-b border-slate-100">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Active Location Context</p>
-                  <p className="text-xs text-slate-500">Affects POS register & local warehouse views</p>
-                </div>
-                <div className="py-1 max-h-64 overflow-y-auto">
-                  {locations.map((loc) => (
-                    <button
-                      key={loc.id}
-                      onClick={() => {
-                        setCurrentLocationId(loc.id);
-                        setShowLocMenu(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between hover:bg-slate-50 transition-colors ${
-                        currentLocationId === loc.id ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-700'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center gap-1.5 font-medium">
-                          <span>{loc.name}</span>
-                          {loc.isPosEnabled && (
-                            <span className="text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full font-bold">POS</span>
-                          )}
-                        </div>
-                        <span className="text-[10px] text-slate-500">{loc.type}</span>
-                      </div>
-                      {currentLocationId === loc.id && <CheckCircle2 className="w-4 h-4 text-blue-600" />}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Role Persona Switcher — development-only & hidden on Platform Admin Dashboard */}
-        {import.meta.env.DEV && !isPlatform && (
-          <div className="relative">
-                    <button
-                      id="btn-role-switcher"
-                      onClick={() => {
-                        setShowRoleMenu(!showRoleMenu);
-                        setShowLocMenu(false);
-                        setShowNotifs(false);
-                      }}
-                      className="flex items-center space-x-1 sm:space-x-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 transition-colors"
-                      title="Switch User Role & Permissions"
-                    >
-                      <UserCheck className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
-                      <span className="hidden md:inline truncate max-w-[120px]">{currentRole}</span>
-                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                    </button>
-          
-                    {showRoleMenu && (
-                      <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95">
-                        <div className="px-3 py-1.5 border-b border-slate-100">
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Switch Persona Role</p>
-                          <p className="text-[11px] text-slate-400">Test different permission perspectives</p>
-                        </div>
-                        <div className="py-1 max-h-64 overflow-y-auto">
-                          {rolesList.map((role) => (
-                            <button
-                              key={role}
-                              onClick={() => {
-                                setCurrentRole(role);
-                                setShowRoleMenu(false);
-                                if (role === 'E-commerce Customer') {
-                                  setActiveTab('storefront');
-                                } else if (role === 'Cashier') {
-                                  setActiveTab('pos');
-                                } else if (isPlatformRole(role)) {
-                                  setActiveTab('platform-dashboard');
-                                }
-                              }}
-                              className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between hover:bg-slate-50 transition-colors ${
-                                currentRole === role ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-700'
-                              }`}
-                            >
-                              <span>{role}</span>
-                              {currentRole === role && <CheckCircle2 className="w-4 h-4 text-blue-600" />}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-          </div>
-        )}
-        {/* Authenticated session controls */}
-        <button
-          id="btn-logout"
-          type="button"
-          disabled={loggingOut}
-          onClick={async () => {
-            setLoggingOut(true);
-            try {
-              await authClient.logout();
-              window.location.reload();
-            } finally {
-              setLoggingOut(false);
-            }
-          }}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60"
-          title="Sign out"
-        >
-          <LogOut className="w-4 h-4" />
-          <span className="hidden sm:inline">{loggingOut ? 'Signing out…' : 'Sign out'}</span>
-        </button>
-
+      {/* Right Controls: Theme Toggle, Notifications, User Profile Dropdown */}
+      <div className="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
         {/* Global Theme Toggle Button */}
         <button
           id="btn-theme-toggle"
+          type="button"
           onClick={toggleTheme}
-          className="p-2 rounded-lg text-slate-500 hover:text-slate-800 dark:text-amber-400 dark:hover:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all border border-transparent dark:border-slate-800 cursor-pointer flex items-center justify-center"
+          className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] p-2 rounded-xl text-slate-500 hover:text-slate-800 dark:text-amber-400 dark:hover:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all border border-transparent dark:border-slate-800 cursor-pointer flex items-center justify-center"
           title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           aria-label={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
         >
@@ -328,76 +198,105 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* Notification Bell */}
-        <div className="relative">
+        <div ref={notifsContainerRef} className="relative">
           <button
             id="btn-notifications-toggle"
+            type="button"
             onClick={() => {
-              setShowNotifs(!showNotifs);
-              setShowRoleMenu(false);
-              setShowLocMenu(false);
+              setShowNotifs((prev) => !prev);
+              setShowProfileMenu(false);
             }}
-            className="relative p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+            aria-expanded={showNotifs}
+            aria-haspopup="menu"
+            aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications & Alerts'}
+            className="relative min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center cursor-pointer"
             title="Notifications & Alerts"
           >
             <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
             {unreadCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-white">
-                {unreadCount}
+              <span className="absolute top-1 right-1 bg-red-500 text-white text-[10px] font-bold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center ring-2 ring-white dark:ring-slate-900 ui-number">
+                {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
           </button>
 
           {showNotifs && (
-            <div className="absolute right-0 mt-2 w-72 sm:w-96 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95">
-              <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900">System Alerts & Notifications</h4>
-                  <p className="text-[11px] text-slate-500">{unreadCount} unread alerts</p>
+            <div
+              role="menu"
+              aria-label="System Alerts and Notifications"
+              className="fixed inset-x-3 top-[4.25rem] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 py-2 z-50 animate-in fade-in zoom-in-95"
+            >
+              <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">System Alerts &amp; Notifications</h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 ui-number">{unreadCount} unread alerts</p>
                 </div>
                 {notificationItems.length > 0 && (
                   <button
-                    onClick={async () => { try { await supportApi.markAllNotificationsRead(); setLiveNotifications((prev) => prev ? prev.map((item) => ({ ...item, read_at: item.read_at || new Date().toISOString() })) : prev); } catch { clearAllNotifications(); } }}
-                    className="text-[11px] text-blue-600 hover:underline transition-colors font-medium"
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await supportApi.markAllNotificationsRead();
+                        setLiveNotifications((prev) =>
+                          prev ? prev.map((item) => ({ ...item, read_at: item.read_at || new Date().toISOString() })) : prev
+                        );
+                      } catch {
+                        clearAllNotifications();
+                      }
+                    }}
+                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline transition-colors font-semibold shrink-0 cursor-pointer"
                   >
                     Clear All
                   </button>
                 )}
               </div>
 
-              <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 custom-scrollbar">
+              <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 custom-scrollbar">
                 {notificationItems.length === 0 ? (
-                  <div className="py-8 text-center text-slate-400 text-xs">No notifications right now</div>
+                  <div className="py-8 text-center text-slate-400 dark:text-slate-500 text-xs">
+                    No notifications right now
+                  </div>
                 ) : (
-                  notifications.map((n) => (
-                    <div
+                  notificationItems.map((n) => (
+                    <button
                       key={n.id}
+                      type="button"
                       onClick={() => {
-                        void supportApi.markNotificationRead(n.id).then(() => setLiveNotifications((prev) => prev ? prev.map((item) => item.id === n.id ? { ...item, read_at: new Date().toISOString() } : item) : prev)).catch(() => markNotificationAsRead(n.id));
+                        void supportApi
+                          .markNotificationRead(n.id)
+                          .then(() =>
+                            setLiveNotifications((prev) =>
+                              prev ? prev.map((item) => (item.id === n.id ? { ...item, read_at: new Date().toISOString() } : item)) : prev
+                            )
+                          )
+                          .catch(() => markNotificationAsRead(n.id));
                         if (n.entity_type === 'SUPPORT_TICKET') {
                           setActiveTab('support');
                           setShowNotifs(false);
                         }
                       }}
-                      className={`p-3 text-xs cursor-pointer hover:bg-slate-50 transition-colors flex items-start space-x-2.5 ${
-                        n.isRead ? 'opacity-70 bg-white' : 'bg-blue-50/40'
+                      className={`w-full text-left p-3 text-xs cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors flex items-start gap-2.5 ${
+                        n.read_at ? 'opacity-75 bg-white dark:bg-slate-900' : 'bg-blue-50/50 dark:bg-blue-950/30'
                       }`}
                     >
-                      <div className="mt-0.5">
-                        {n.type === 'danger' && <AlertTriangle className="w-4 h-4 text-red-500" />}
-                        {n.type === 'warning' && <AlertTriangle className="w-4 h-4 text-amber-500" />}
-                        {n.type === 'success' && <CheckCircle2 className="w-4 h-4 text-green-500" />}
-                        {n.severity === 'INFO' && <Info className="w-4 h-4 text-blue-500" />}
+                      <div className="mt-0.5 shrink-0">
+                        {n.severity === 'ERROR' && <AlertTriangle className="w-4 h-4 text-red-500" />}
+                        {n.severity === 'WARNING' && <AlertTriangle className="w-4 h-4 text-amber-500" />}
+                        {n.severity === 'SUCCESS' && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                        {n.severity !== 'ERROR' && n.severity !== 'WARNING' && n.severity !== 'SUCCESS' && (
+                          <Info className="w-4 h-4 text-blue-500" />
+                        )}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-slate-800 truncate">{n.title}</span>
-                          <span className="text-[10px] text-slate-400 flex-shrink-0 ml-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">{n.title}</span>
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500 flex-shrink-0 ui-number">
                             {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
-                        <p className="text-slate-600 text-[11px] mt-0.5 leading-snug">{n.message}</p>
+                        <p className="text-slate-600 dark:text-slate-400 text-[11px] mt-0.5 leading-snug line-clamp-2">{n.message}</p>
                       </div>
-                    </div>
+                    </button>
                   ))
                 )}
               </div>
@@ -405,21 +304,106 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
 
-        {/* Reset / Demo seed helper (Tenant Roles Only) */}
-        {!isPlatform && (
+        {/* User Profile Dropdown (contains Sign Out) */}
+        <div ref={profileContainerRef} className="relative">
           <button
-            id="btn-reset-demo"
+            id="btn-user-profile"
+            type="button"
             onClick={() => {
-              if (confirm('Reset system data to initial baseline seed data?')) {
-                resetToDefaultData();
-              }
+              setShowProfileMenu((prev) => !prev);
+              setShowNotifs(false);
             }}
-            className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-            title="Reset Seed Data"
+            aria-haspopup="menu"
+            aria-expanded={showProfileMenu}
+            aria-controls="user-profile-menu"
+            aria-label={`User profile menu for ${displayName}`}
+            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 pl-1.5 pr-2 sm:pl-1.5 sm:pr-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/70 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
           >
-            <RefreshCw className="w-4 h-4" />
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-xs font-bold flex items-center justify-center flex-shrink-0 shadow-xs">
+              {initials}
+            </span>
+            <span className="hidden sm:inline text-xs font-semibold text-slate-800 dark:text-slate-100 max-w-[130px] md:max-w-[160px] truncate">
+              {displayName}
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-slate-400 flex-shrink-0 transition-transform duration-200 ${
+                showProfileMenu ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
           </button>
-        )}
+
+          {showProfileMenu && (
+            <div
+              id="user-profile-menu"
+              role="menu"
+              aria-label="User account actions"
+              className="fixed inset-x-3 top-[4.25rem] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-64 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 py-2 z-50 animate-in fade-in zoom-in-95"
+            >
+              {/* User Identity Summary */}
+              <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-3">
+                <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-xs font-bold flex items-center justify-center flex-shrink-0">
+                  {initials}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{displayName}</p>
+                  {displayEmail ? (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{displayEmail}</p>
+                  ) : null}
+                </div>
+              </div>
+
+              {!isPlatform && (
+                <div className="py-1 border-b border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActiveTab('settings');
+                      setShowProfileMenu(false);
+                    }}
+                    className="w-full text-left px-4 py-2.5 min-h-[44px] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <Settings className="w-4 h-4 text-slate-400 flex-shrink-0" />
+                    <span>Workspace Settings</span>
+                  </button>
+
+                  {import.meta.env.DEV && (
+                    <button
+                      id="btn-reset-demo"
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        if (confirm('Reset system data to initial baseline seed data?')) {
+                          resetToDefaultData();
+                        }
+                      }}
+                      className="w-full text-left px-4 py-2.5 min-h-[44px] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw className="w-4 h-4 text-slate-400 flex-shrink-0" />
+                      <span>Reset Seed Data</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="pt-1 px-1.5">
+                <button
+                  id="btn-logout"
+                  type="button"
+                  role="menuitem"
+                  disabled={loggingOut}
+                  onClick={() => void handleLogout()}
+                  className="w-full text-left px-3 py-2.5 min-h-[44px] rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 flex items-center gap-2.5 transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 flex-shrink-0" />
+                  <span>{loggingOut ? 'Signing out…' : 'Sign out'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

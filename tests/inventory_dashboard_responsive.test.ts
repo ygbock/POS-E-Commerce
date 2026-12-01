@@ -45,6 +45,13 @@ async function main() {
 
   // 4. Shell Header & Bottom Nav alignment
   expectIncludes(header, 'flex-1 min-w-0 max-w-[180px]', 'Header search input must shrink gracefully on narrow mobile viewports.');
+  expectIncludes(header, 'id="btn-user-profile"', 'Header must provide a user profile dropdown trigger.');
+  expectIncludes(header, 'id="user-profile-menu"', 'Header must render a user profile dropdown menu.');
+  expectIncludes(header, 'id="btn-logout"', 'Header user profile dropdown must contain the sign-out button.');
+  expectNotIncludes(header, 'btn-quick-pos', 'Header must not render the POS Register quick launch button.');
+  expectNotIncludes(header, 'btn-quick-storefront', 'Header must not render the View Live Store quick launch button.');
+  expectNotIncludes(header, 'btn-location-switcher', 'Header must not render the branch/location switcher.');
+  expectNotIncludes(header, 'btn-role-switcher', 'Header must not render the role persona switcher.');
   expectIncludes(bottomNav, "'inventory'", 'AdminMobileBottomNav must highlight Inventory across all inventory sub-routes.');
 
   console.log('  [PASS] StockManagement, BatchLotManagement, ProductManagement, Header, and AdminMobileBottomNav passed responsive verification.\n');
