@@ -1,11 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useCommerce } from '../../context/CommerceContext';
-import { Product, PaymentRecord, Order, CartItem } from '../../types';
+import { Product, ProductVariant, PaymentRecord, Order } from '../../types';
 import { BarcodeQrScannerModal } from './BarcodeQrScannerModal';
+import { Modal } from '../ui/Modal';
 import {
-  Zap,
   Search,
-  Barcode,
   Camera,
   Plus,
   Minus,
@@ -14,18 +13,17 @@ import {
   CreditCard,
   Smartphone,
   CheckCircle2,
-  DollarSign,
   User,
   ShoppingBag,
   RotateCcw,
-  Sparkles,
   Receipt,
   X,
-  Tag,
   ArrowRight,
   Calculator,
   Tablet,
   LayoutGrid,
+  AlertTriangle,
+  Package,
 } from 'lucide-react';
 
 interface QuickSaleViewProps {
@@ -55,18 +53,27 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
     processPosCheckout,
     posShift,
     currentLocation,
+    currentLocationId,
+    getLocationStockForVariant,
     formatCurrency,
   } = useCommerce();
 
-  // Mobile / Tablet Tab Switcher state ('catalog' | 'keypad' | 'cart')
+  // Mobile (< md) 3-pane switcher: 'catalog' | 'keypad' | 'cart'
   const [mobileTab, setMobileTab] = useState<'catalog' | 'keypad' | 'cart'>('catalog');
+  // Tablet (md - lg) left-column mode switcher: 'catalog' | 'keypad'
+  const [tabletLeftMode, setTabletLeftMode] = useState<'catalog' | 'keypad'>('catalog');
 
   // Unified Search & Barcode state
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [showScannerModal, setShowScannerModal] = useState(false);
-  const [scanToast, setScanToast] = useState<string | null>(null);
+  const [scanToast, setScanToast] = useState<{ msg: string; isSuccess: boolean } | null>(null);
   const [scanFlash, setScanFlash] = useState<boolean>(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Variant Picker Modal for multi-variant catalog items
+  const [variantPickerProduct, setVariantPickerProduct] = useState<Product | null>(null);
 
   // Custom Amount Numpad State
   const [customAmountStr, setCustomAmountStr] = useState('');
@@ -77,44 +84,83 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
   const [lastChangeDue, setLastChangeDue] = useState<number | null>(null);
   const [lastTendered, setLastTendered] = useState<number | null>(null);
   const [isProcessingExpress, setIsProcessingExpress] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   // Customer Selector Popover state
   const [showCustomerSearch, setShowCustomerSearch] = useState(false);
+  const [customerQuery, setCustomerQuery] = useState('');
 
-  // Categories derived from products
-  const categories = ['All', 'Favorites', ...Array.from(new Set(products.map((p) => p.category)))];
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
+  }, []);
 
-  // Cart Totals
-  const subtotal = posCart.reduce((acc, item) => acc + item.price * item.quantity * (1 - (item.discountPercentage || 0) / 100), 0);
-  const tax = subtotal * 0.10; // 10% standard tax
+  // Only active catalog products with at least one variant
+  const activeProducts = products.filter((p) => p.status === 'active' && p.variants.length > 0);
+  const categories = ['All', 'Favorites', ...Array.from(new Set(activeProducts.map((p) => p.category)))];
+
+  // Cart Totals — match per-item discount & taxRate semantics used by server checkout
+  const subtotal = posCart.reduce(
+    (acc, item) => acc + item.price * item.quantity * (1 - (item.discountPercentage || 0) / 100),
+    0
+  );
+  const tax = posCart.reduce((acc, item) => {
+    const lineSub = item.price * item.quantity * (1 - (item.discountPercentage || 0) / 100);
+    return acc + lineSub * ((item.taxRate ?? 10) / 100);
+  }, 0);
   const total = subtotal + tax;
   const totalItemCount = posCart.reduce((acc, item) => acc + item.quantity, 0);
 
   // Filtered Products
-  const filteredProducts = products.filter((product) => {
+  const normalizedSearch = searchTerm.trim().toLowerCase();
+  const filteredProducts = activeProducts.filter((product) => {
     const matchesSearch =
-      product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      product.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      !normalizedSearch ||
+      product.name.toLowerCase().includes(normalizedSearch) ||
+      product.category.toLowerCase().includes(normalizedSearch) ||
       product.variants.some(
         (v) =>
-          v.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          (v.barcode && v.barcode.toLowerCase().includes(searchTerm.toLowerCase()))
+          v.sku.toLowerCase().includes(normalizedSearch) ||
+          (v.barcode && v.barcode.toLowerCase().includes(normalizedSearch))
       );
 
     if (selectedCategory === 'All') return matchesSearch;
-    if (selectedCategory === 'Favorites') return matchesSearch && (product.rating && product.rating >= 4.5);
+    if (selectedCategory === 'Favorites') return matchesSearch && Boolean(product.rating && product.rating >= 4.5);
     return matchesSearch && product.category === selectedCategory;
   });
 
+  // Filtered customers for attachment popover
+  const normalizedCustQuery = customerQuery.trim().toLowerCase();
+  const filteredCustomers = customers.filter(
+    (c) =>
+      !normalizedCustQuery ||
+      c.name.toLowerCase().includes(normalizedCustQuery) ||
+      c.email.toLowerCase().includes(normalizedCustQuery) ||
+      (c.phone && c.phone.toLowerCase().includes(normalizedCustQuery))
+  );
+
+  const getEffectivePrice = (variant: ProductVariant) => {
+    if (selectedPosCustomer?.tier === 'VIP') return variant.memberPrice || variant.retailPrice;
+    if (selectedPosCustomer?.customerGroup === 'Wholesale') return variant.wholesalePrice || variant.retailPrice;
+    return variant.retailPrice;
+  };
+
   const triggerScanToast = (msg: string, isSuccess = true) => {
-    setScanToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+
+    setScanToast({ msg, isSuccess });
     if (isSuccess) {
       setScanFlash(true);
-      setTimeout(() => setScanFlash(false), 700);
+      flashTimerRef.current = setTimeout(() => setScanFlash(false), 700);
+    } else {
+      setScanFlash(false);
     }
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setScanToast(null);
-    }, 3000);
+    }, 3200);
   };
 
   // Handle Barcode & QR Code scan (from input submit or scanner modal)
@@ -122,11 +168,11 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
     const trimmed = code.trim();
     if (!trimmed) return;
 
-    // 1. Check Product match
+    // 1. Check active Product / Variant match
     let matchedProduct: Product | undefined;
-    let matchedVariant: any;
+    let matchedVariant: ProductVariant | undefined;
 
-    for (const prod of products) {
+    for (const prod of activeProducts) {
       for (const v of prod.variants) {
         if (
           v.sku.toUpperCase() === trimmed.toUpperCase() ||
@@ -143,6 +189,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
 
     if (matchedProduct && matchedVariant) {
       addToPosCart(matchedProduct, matchedVariant);
+      setCheckoutError(null);
       triggerScanToast(`Added item: ${matchedProduct.name} (${matchedVariant.name})`);
       setSearchTerm('');
       return;
@@ -180,14 +227,27 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
     handleBarcodeOrQrScan(searchTerm);
   };
 
+  // Handle tapping a product tile
+  const handleProductTileClick = (product: Product) => {
+    if (product.variants.length > 1) {
+      setVariantPickerProduct(product);
+      return;
+    }
+    const defaultVariant = product.variants[0];
+    if (!defaultVariant) return;
+    addToPosCart(product, defaultVariant);
+    setCheckoutError(null);
+  };
+
   // Add Custom Item to Cart
   const handleAddCustomAmount = () => {
     const amount = parseFloat(customAmountStr);
-    if (!amount || amount <= 0) return;
+    if (!Number.isFinite(amount) || amount <= 0) return;
 
+    const note = customItemNote.trim() || 'Miscellaneous Quick Item';
     const customProduct: Product = {
       id: `custom-${Date.now()}`,
-      name: customItemNote || 'Custom Sale Item',
+      name: note,
       slug: `custom-${Date.now()}`,
       brand: 'Generic',
       category: 'Miscellaneous',
@@ -202,26 +262,28 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
       variants: [
         {
           id: `var-custom-${Date.now()}`,
-          name: 'Standard',
+          name: 'Custom Amount',
           sku: `CUSTOM-${Math.floor(Math.random() * 8999 + 1000)}`,
           barcode: `SKU-CUSTOM-${Date.now()}`,
-          costPrice: amount * 0.5,
-          retailPrice: amount,
-          wholesalePrice: amount,
-          memberPrice: amount,
-          minSellingPrice: amount,
+          costPrice: Number((amount * 0.5).toFixed(2)),
+          retailPrice: Number(amount.toFixed(2)),
+          wholesalePrice: Number(amount.toFixed(2)),
+          memberPrice: Number(amount.toFixed(2)),
+          minSellingPrice: Number(amount.toFixed(2)),
           stockByLocation: {},
           lowStockThreshold: 10,
           attributes: {},
         },
       ],
-      images: ['https://images.unsplash.com/photo-1556742049-0a670f4a4591?w=300&auto=format&fit=crop&q=80'],
+      images: [],
       status: 'active',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
     addToPosCart(customProduct, customProduct.variants[0]);
+    setCheckoutError(null);
+    triggerScanToast(`Added custom item: ${note} (${formatCurrency(amount)})`);
     setCustomAmountStr('');
     setCustomItemNote('Miscellaneous Quick Item');
   };
@@ -230,73 +292,123 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
   const handleNumpadKey = (key: string) => {
     if (key === 'C') {
       setCustomAmountStr('');
-    } else if (key === 'DEL') {
-      setCustomAmountStr((prev) => prev.slice(0, -1));
-    } else if (key === '.') {
-      if (!customAmountStr.includes('.')) {
-        setCustomAmountStr((prev) => (prev === '' ? '0.' : prev + '.'));
-      }
-    } else {
-      setCustomAmountStr((prev) => prev + key);
+      return;
     }
+    if (key === 'DEL') {
+      setCustomAmountStr((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (key === '.') {
+      setCustomAmountStr((prev) => {
+        if (prev.includes('.')) return prev;
+        return prev === '' ? '0.' : `${prev}.`;
+      });
+      return;
+    }
+
+    setCustomAmountStr((prev) => {
+      // Limit to 2 decimal places and reasonable length
+      const dotIdx = prev.indexOf('.');
+      if (dotIdx !== -1 && prev.length - dotIdx > 2) return prev;
+      if (prev === '0' && key !== '.') return key;
+      if (prev.length >= 9) return prev;
+      return prev + key;
+    });
   };
 
-  // Express One-Tap Checkout Execution
-  const handleExpressCheckout = (method: 'Cash' | 'Credit Card' | 'Mobile Money', cashTenderedAmount?: number) => {
-    if (posCart.length === 0) return;
+  // Express One-Tap Checkout Execution (properly awaits authoritative checkout Promise)
+  const handleExpressCheckout = async (
+    method: 'Cash' | 'Credit Card' | 'Mobile Money',
+    cashTenderedAmount?: number
+  ) => {
+    if (posCart.length === 0 || isProcessingExpress) return;
 
     setIsProcessingExpress(true);
+    setCheckoutError(null);
 
-    const tender = cashTenderedAmount ?? total;
-    const change = method === 'Cash' && tender > total ? tender - total : 0;
+    const roundedTotal = Math.round(total * 100) / 100;
+    const tender = cashTenderedAmount !== undefined ? Math.max(roundedTotal, cashTenderedAmount) : roundedTotal;
+    const change = method === 'Cash' && tender > roundedTotal ? tender - roundedTotal : 0;
 
     const paymentRecords: PaymentRecord[] = [
       {
         method,
-        amount: total,
-        reference: method === 'Cash' ? `CASH-EXPRESS-${Date.now().toString().slice(-4)}` : `TAP-AUTH-${Date.now().toString().slice(-6)}`,
+        amount: tender,
+        reference:
+          method === 'Cash'
+            ? `CASH-EXPRESS-${Date.now().toString().slice(-4)}`
+            : `TAP-AUTH-${Date.now().toString().slice(-6)}`,
         timestamp: new Date().toISOString(),
       },
     ];
 
-    setTimeout(() => {
-      const order = processPosCheckout(paymentRecords);
+    try {
+      const order = await processPosCheckout(paymentRecords);
+      const authoritativeTotal = typeof order.totalAmount === 'number' ? order.totalAmount : roundedTotal;
+      const authoritativeChange =
+        method === 'Cash' && tender > authoritativeTotal ? tender - authoritativeTotal : change;
+
       setCompletedOrder(order);
       setLastTendered(tender);
-      setLastChangeDue(change);
+      setLastChangeDue(authoritativeChange);
+    } catch (error: any) {
+      const msg = error?.message || 'Unable to complete Express Checkout. Please verify register shift and stock.';
+      setCheckoutError(msg);
+    } finally {
       setIsProcessingExpress(false);
-    }, 250);
+    }
   };
 
+  const handleDismissCompletedOrder = () => {
+    setCompletedOrder(null);
+    setLastChangeDue(null);
+    setLastTendered(null);
+  };
+
+  const handlePrintCompletedReceipt = () => {
+    if (!completedOrder) return;
+    const orderToPrint = completedOrder;
+    handleDismissCompletedOrder();
+    onOpenReceipt(orderToPrint);
+  };
+
+  const parsedCustomAmount = parseFloat(customAmountStr);
+  const isCustomAmountValid = Number.isFinite(parsedCustomAmount) && parsedCustomAmount > 0;
+  const isShiftOpen = posShift.status === 'Open';
+
   return (
-    <div className="flex flex-col min-h-[calc(100dvh-10.5rem)] lg:h-full bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 lg:overflow-hidden font-sans rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg">
+    <div className="flex flex-col min-h-[calc(100dvh-10.5rem)] md:h-full bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 md:overflow-hidden font-sans rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg">
       {/* 1. TOP QUICK SALE ACTION HEADER */}
-      <div className="bg-slate-900 text-white px-3.5 sm:px-4 py-3 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 gap-2.5 rounded-t-2xl">
+      <div className="bg-slate-900 text-white px-3.5 sm:px-4 py-2.5 sm:py-3 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 gap-2.5 rounded-t-2xl">
         <div className="flex items-center space-x-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center font-black shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center font-black shrink-0">
             <Tablet className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center space-x-2">
-              <h2 className="text-xs sm:text-base font-black tracking-tight text-white flex items-center gap-1.5 truncate">
-                <span>TABLET QUICK SALE</span>
-                <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/30 uppercase tracking-widest">
-                  Mobile Register
-                </span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <h2 className="text-xs sm:text-base font-black tracking-tight text-white truncate">
+                Tablet Quick Sale
               </h2>
+              <span aria-hidden="true" className="hidden sm:inline text-slate-600">·</span>
+              <span className="hidden sm:inline text-[11px] font-bold text-amber-400">
+                Express Register
+              </span>
             </div>
             <p className="text-[11px] text-slate-400 font-medium truncate">
-              {currentLocation.name} • {posShift.cashierName}
+              {currentLocation.name} · {posShift.cashierName} ·{' '}
+              <span className={isShiftOpen ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
+                {posShift.status} Shift
+              </span>
             </p>
           </div>
         </div>
 
-        {/* Header Action Controls - All controls accessible on mobile and tablet */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Header Action Controls */}
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar sm:flex-wrap shrink-0">
           <button
             type="button"
             onClick={onOpenCashMovement}
-            className="min-h-[40px] px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-700 whitespace-nowrap"
+            className="shrink-0 min-h-[40px] px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-700 whitespace-nowrap"
           >
             <Banknote className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span>Cash In/Out</span>
@@ -305,7 +417,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
           <button
             type="button"
             onClick={onOpenShift}
-            className="min-h-[40px] px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-700 whitespace-nowrap"
+            className="shrink-0 min-h-[40px] px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-700 whitespace-nowrap"
           >
             <RotateCcw className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span>Shift</span>
@@ -314,7 +426,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
           <button
             type="button"
             onClick={onSwitchToStandard}
-            className="min-h-[40px] px-3 sm:px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer whitespace-nowrap ml-auto sm:ml-0"
+            className="shrink-0 min-h-[40px] px-3 sm:px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer whitespace-nowrap ml-auto sm:ml-0"
           >
             <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">Standard Terminal</span>
@@ -323,8 +435,8 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
         </div>
       </div>
 
-      {/* 2. MOBILE / TABLET TAB SEGMENTED CONTROL (Visible on screens < lg) */}
-      <div className="lg:hidden bg-slate-900 px-2.5 py-2 border-b border-slate-800 grid grid-cols-3 gap-1.5 shrink-0">
+      {/* 2. MOBILE TAB SEGMENTED CONTROL (Visible below md; md+ renders side-by-side split) */}
+      <div className="md:hidden bg-slate-900 px-2.5 py-2 border-b border-slate-800 grid grid-cols-3 gap-1.5 shrink-0">
         <button
           type="button"
           onClick={() => setMobileTab('catalog')}
@@ -365,168 +477,298 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
         </button>
       </div>
 
-      {/* 3. MAIN CONTENT BODY */}
-      <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden p-2.5 sm:p-3 gap-2.5 sm:gap-3">
-        
+      {/* 3. MAIN CONTENT BODY (Side-by-side dual-panel from md tablet upward) */}
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 md:overflow-hidden p-2.5 sm:p-3 gap-2.5 sm:gap-3">
         {/* LEFT / MAIN COLUMN (Product Tiles & Custom Keypad) */}
         <div
-          className={`flex-1 flex-col min-w-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs lg:overflow-hidden ${
-            mobileTab === 'cart' ? 'hidden lg:flex' : 'flex'
+          className={`flex-1 flex-col min-w-0 min-h-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs md:overflow-hidden ${
+            mobileTab === 'cart' ? 'hidden md:flex' : 'flex'
           }`}
         >
-          {/* UNIFIED SINGLE SEARCH & BARCODE SCANNER INPUT */}
-          <div className={`p-2.5 sm:p-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 space-y-2 shrink-0 relative rounded-t-2xl ${mobileTab === 'cart' ? 'hidden lg:block' : 'block'}`}>
+          {/* UNIFIED SEARCH, BARCODE SCANNER & TABLET SUB-MODE BAR */}
+          <div className="p-2.5 sm:p-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 space-y-2 shrink-0 relative rounded-t-2xl">
             {scanFlash && (
               <div className="absolute inset-0 bg-emerald-500/15 backdrop-blur-2xs rounded-t-2xl z-0 animate-pulse pointer-events-none" />
             )}
-            <form onSubmit={handleUnifiedSearchSubmit} className="relative flex items-center z-10">
-              <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 transition-colors ${scanFlash ? 'text-emerald-500 font-bold' : 'text-slate-400'}`} />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search catalog or scan barcode / SKU..."
-                className={`w-full min-h-[44px] border rounded-xl py-2.5 pl-10 pr-24 text-xs sm:text-sm font-semibold focus:outline-none shadow-xs transition-all duration-200 ${
-                  scanFlash
-                    ? 'bg-emerald-50 dark:bg-emerald-950/80 border-emerald-500 text-emerald-900 dark:text-emerald-100 ring-4 ring-emerald-500/50 shadow-[0_0_20px_rgba(16,185,129,0.4)] scale-[1.01]'
-                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:border-amber-500'
-                }`}
-              />
-              {searchTerm && (
+
+            <div className="relative z-10 flex items-center gap-2">
+              <form onSubmit={handleUnifiedSearchSubmit} className="relative flex-1 min-w-0 flex items-center">
+                <Search
+                  className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 transition-colors ${
+                    scanFlash ? 'text-emerald-500 font-bold' : 'text-slate-400'
+                  }`}
+                />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search catalog or scan barcode / SKU..."
+                  className={`w-full min-h-[44px] border rounded-xl py-2.5 pl-10 pr-24 text-xs sm:text-sm font-semibold focus:outline-none shadow-xs transition-all duration-200 ${
+                    scanFlash
+                      ? 'bg-emerald-50 dark:bg-emerald-950/80 border-emerald-500 text-emerald-900 dark:text-emerald-100 ring-4 ring-emerald-500/50 shadow-[0_0_20px_rgba(16,185,129,0.4)] scale-[1.01]'
+                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:border-amber-500'
+                  }`}
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    className="absolute right-20 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setSearchTerm('')}
-                  className="absolute right-20 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
-                  aria-label="Clear search"
+                  onClick={() => setShowScannerModal(true)}
+                  className={`absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] px-3 rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all shadow-xs ${
+                    scanFlash
+                      ? 'bg-emerald-500 text-slate-950 scale-105 shadow-[0_0_12px_rgba(16,185,129,0.6)]'
+                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                  }`}
+                  title="Open Camera Barcode & QR Scanner"
                 >
-                  <X className="w-4 h-4" />
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Scan</span>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowScannerModal(true)}
-                className={`absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] px-3 rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all shadow-xs ${
-                  scanFlash
-                    ? 'bg-emerald-500 text-slate-950 scale-105 shadow-[0_0_12px_rgba(16,185,129,0.6)]'
-                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                }`}
-                title="Open Camera Barcode & QR Scanner"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Scan</span>
-              </button>
-            </form>
+              </form>
 
-            {/* Scan Toast Banner */}
+              {/* Tablet (md to lg) Tiles / Keypad segmented switcher so Keypad never gets buried under tiles */}
+              <div className="hidden md:flex xl:hidden items-center bg-slate-200/80 dark:bg-slate-900 p-1 rounded-xl border border-slate-300/70 dark:border-slate-700 shrink-0 gap-1">
+                <button
+                  type="button"
+                  onClick={() => setTabletLeftMode('catalog')}
+                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                    tabletLeftMode === 'catalog'
+                      ? 'bg-amber-500 text-slate-950 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                  <span>Tiles</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTabletLeftMode('keypad')}
+                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                    tabletLeftMode === 'keypad'
+                      ? 'bg-amber-500 text-slate-950 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Calculator className="w-3.5 h-3.5 shrink-0" />
+                  <span>Keypad</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Scan / Keypad Toast Banner */}
             {scanToast && (
               <div
-                className={`p-2 rounded-xl text-xs font-bold text-center flex items-center justify-center gap-2 transition-all duration-200 shadow-sm ${
-                  scanFlash
-                    ? 'bg-emerald-500 text-slate-950 border-2 border-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.5)] scale-102 animate-bounce'
-                    : 'bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300'
+                role="status"
+                className={`p-2 rounded-xl text-xs font-bold text-center flex items-center justify-center gap-2 transition-all duration-200 shadow-xs ${
+                  scanToast.isSuccess
+                    ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-300'
                 }`}
               >
-                <CheckCircle2 className={`w-4 h-4 shrink-0 ${scanFlash ? 'text-slate-950 animate-ping' : 'text-amber-500'}`} />
-                <span>{scanToast}</span>
+                {scanToast.isSuccess ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" />
+                )}
+                <span>{scanToast.msg}</span>
               </div>
             )}
           </div>
 
-          {/* CATEGORIES PILLS (Shown on Catalog mode) */}
-          <div className={`px-2.5 py-2 bg-slate-100/70 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 ${mobileTab === 'cart' ? 'hidden lg:flex' : 'flex'}`}>
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                  selectedCategory === cat
-                    ? 'bg-amber-500 text-slate-950 shadow-xs'
-                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
-              >
-                {cat === 'Favorites' ? '★ Favorites' : cat}
-              </button>
-            ))}
+          {/* CATEGORIES BAR (Shown whenever browsing tiles) */}
+          <div
+            className={`px-2.5 sm:px-3 py-2 bg-slate-100/70 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 items-center justify-between gap-2 shrink-0 ${
+              mobileTab === 'keypad'
+                ? 'hidden md:flex'
+                : tabletLeftMode === 'keypad'
+                ? 'flex md:hidden xl:flex'
+                : 'flex'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                    selectedCategory === cat
+                      ? 'bg-amber-500 text-slate-950 shadow-xs'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {cat === 'Favorites' ? '★ Favorites' : cat}
+                </button>
+              ))}
+            </div>
+            <span className="hidden sm:inline-block text-[11px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 ui-number">
+              {filteredProducts.length} items
+            </span>
           </div>
 
-          {/* CONTENT AREA: TILES & NUMPAD */}
-          <div className="flex-1 lg:overflow-y-auto p-2.5 sm:p-3 custom-scrollbar">
+          {/* CONTENT AREA: TILES GRID & CUSTOM AMOUNT KEYPAD */}
+          <div className="flex-1 min-h-0 flex flex-col xl:flex-row md:overflow-hidden">
             {/* CATALOG TILES VIEW */}
-            <div className={mobileTab === 'keypad' ? 'hidden lg:block' : 'block'}>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-3 gap-2.5 auto-rows-max">
-                {filteredProducts.map((product) => {
-                  const defaultVariant = product.variants[0];
-                  if (!defaultVariant) return null;
-
-                  const cartQty = posCart.find((i) => i.variantId === defaultVariant.id)?.quantity || 0;
-
-                  return (
+            <div
+              className={`flex-1 min-w-0 min-h-0 md:overflow-y-auto p-2.5 sm:p-3 custom-scrollbar ${
+                mobileTab === 'keypad'
+                  ? 'hidden md:block'
+                  : tabletLeftMode === 'keypad'
+                  ? 'block md:hidden xl:block'
+                  : 'block'
+              } ${mobileTab !== 'cart' && posCart.length > 0 ? 'pb-24 md:pb-3' : ''}`}
+            >
+              {filteredProducts.length === 0 ? (
+                <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 space-y-2.5">
+                  <Package className="w-10 h-10 text-slate-300 dark:text-slate-600 stroke-1.5" />
+                  <div>
+                    <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No matching products found</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Clear your search query or switch back to all categories.
+                    </p>
+                  </div>
+                  {(searchTerm || selectedCategory !== 'All') && (
                     <button
-                      key={product.id}
                       type="button"
-                      onClick={() => addToPosCart(product, defaultVariant)}
-                      className={`relative p-3 rounded-2xl border text-left flex flex-col justify-between min-h-[108px] transition-all active:scale-95 cursor-pointer select-none shadow-2xs ${
-                        cartQty > 0
-                          ? 'bg-amber-500/10 border-amber-500/50 dark:bg-amber-950/30 text-slate-900 dark:text-white ring-2 ring-amber-500/40'
-                          : 'bg-white dark:bg-slate-800/90 border-slate-200 dark:border-slate-700/80 hover:border-slate-400 text-slate-900 dark:text-white'
-                      }`}
+                      onClick={() => {
+                        setSearchTerm('');
+                        setSelectedCategory('All');
+                      }}
+                      className="min-h-[40px] px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-black transition-colors cursor-pointer"
                     >
-                      {cartQty > 0 && (
-                        <span className="absolute -top-1.5 -right-1.5 bg-amber-500 text-slate-950 font-black text-[10px] sm:text-[11px] w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center shadow-md animate-in zoom-in">
-                          {cartQty}
-                        </span>
-                      )}
-
-                      <div>
-                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block truncate">
-                          {product.category}
-                        </span>
-                        <h4 className="font-extrabold text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug mt-0.5">
-                          {product.name}
-                        </h4>
-                      </div>
-
-                      <div className="flex items-center justify-between mt-2.5 pt-1.5 border-t border-slate-100 dark:border-slate-700/50">
-                        <span className="font-mono font-black text-xs sm:text-sm text-amber-600 dark:text-amber-400 ui-number">
-                          {formatCurrency(defaultVariant.retailPrice)}
-                        </span>
-                        <span className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center font-bold text-xs">
-                          +
-                        </span>
-                      </div>
+                      Show All Items
                     </button>
-                  );
-                })}
-              </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5 auto-rows-max">
+                  {filteredProducts.map((product) => {
+                    const defaultVariant = product.variants[0];
+                    if (!defaultVariant) return null;
+
+                    const hasMultipleVariants = product.variants.length > 1;
+                    const totalStockAtBranch = product.variants.reduce(
+                      (sum, v) => sum + getLocationStockForVariant(v, currentLocationId),
+                      0
+                    );
+                    const totalCartQtyForProduct = product.variants.reduce(
+                      (sum, v) => sum + (posCart.find((i) => i.variantId === v.id)?.quantity || 0),
+                      0
+                    );
+                    const displayPrice = getEffectivePrice(defaultVariant);
+
+                    return (
+                      <button
+                        key={product.id}
+                        type="button"
+                        onClick={() => handleProductTileClick(product)}
+                        className={`relative p-3 rounded-2xl border text-left flex flex-col justify-between min-h-[112px] transition-all active:scale-95 cursor-pointer select-none shadow-2xs ${
+                          totalCartQtyForProduct > 0
+                            ? 'bg-amber-500/10 border-amber-500/50 dark:bg-amber-950/30 text-slate-900 dark:text-white ring-2 ring-amber-500/40'
+                            : 'bg-white dark:bg-slate-800/90 border-slate-200 dark:border-slate-700/80 hover:border-amber-400/70 text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {totalCartQtyForProduct > 0 && (
+                          <span className="absolute -top-1.5 -right-1.5 bg-amber-500 text-slate-950 font-black text-[10px] sm:text-[11px] min-w-[22px] h-[22px] px-1 rounded-full flex items-center justify-center shadow-md ui-number">
+                            {totalCartQtyForProduct}
+                          </span>
+                        )}
+
+                        <div>
+                          <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            <span className="truncate">{product.category}</span>
+                            {hasMultipleVariants && (
+                              <span className="text-amber-600 dark:text-amber-400 shrink-0 ui-number">
+                                {product.variants.length} opts
+                              </span>
+                            )}
+                          </div>
+                          <h4 className="font-extrabold text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug mt-0.5">
+                            {product.name}
+                          </h4>
+                          <p
+                            className={`text-[10px] font-semibold mt-1 ui-number ${
+                              totalStockAtBranch > 0
+                                ? 'text-slate-500 dark:text-slate-400'
+                                : 'text-rose-500 dark:text-rose-400'
+                            }`}
+                          >
+                            {totalStockAtBranch > 0 ? `${totalStockAtBranch} in stock` : 'Out of stock'}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-700/50">
+                          <span className="font-mono font-black text-xs sm:text-sm text-amber-600 dark:text-amber-400 ui-number">
+                            {formatCurrency(displayPrice)}
+                          </span>
+                          <span className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center font-bold text-xs">
+                            +
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {/* CUSTOM AMOUNT KEYPAD (Visible on Keypad Tab for mobile or as side box on desktop) */}
-            <div className={mobileTab === 'catalog' ? 'hidden lg:block lg:mt-3' : 'block'}>
-              <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 flex flex-col justify-between max-w-md mx-auto">
+            {/* CUSTOM AMOUNT KEYPAD (Tab on mobile, sub-view on md-lg tablet, docked side column on xl+ desktop) */}
+            <div
+              className={`${
+                mobileTab === 'keypad'
+                  ? 'block'
+                  : tabletLeftMode === 'keypad'
+                  ? 'hidden md:block xl:block'
+                  : 'hidden xl:block'
+              } xl:w-[264px] 2xl:w-[292px] shrink-0 xl:border-l border-slate-200 dark:border-slate-800 md:overflow-y-auto custom-scrollbar p-2.5 sm:p-3 xl:bg-slate-50/70 xl:dark:bg-slate-800/25 ${
+                mobileTab !== 'cart' && posCart.length > 0 ? 'pb-24 md:pb-3' : ''
+              }`}
+            >
+              <div className="bg-slate-50 dark:bg-slate-800/60 xl:bg-transparent xl:dark:bg-transparent border xl:border-0 border-slate-200 dark:border-slate-700 rounded-2xl p-3 xl:p-0 flex flex-col justify-between max-w-md mx-auto">
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <h4 className="text-xs font-black uppercase text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                      <Calculator className="w-4 h-4 text-amber-500" />
-                      <span>Custom Amount Keypad</span>
+                      <Calculator className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span>Custom Amount</span>
                     </h4>
                     <span className="text-[10px] font-bold text-slate-400">Unlisted Item</span>
                   </div>
 
                   {/* Display Field */}
                   <div className="bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 rounded-xl p-2.5 mb-2.5">
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">Line Note</span>
+                    <label htmlFor="quick-sale-custom-note" className="text-[10px] text-slate-400 font-bold block uppercase">
+                      Line Note
+                    </label>
                     <input
+                      id="quick-sale-custom-note"
                       type="text"
                       value={customItemNote}
                       onChange={(e) => setCustomItemNote(e.target.value)}
-                      className="w-full min-h-[36px] bg-transparent text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none mb-1 border-b border-slate-200 dark:border-slate-800 pb-1"
+                      className="w-full min-h-[34px] bg-transparent text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none mb-1 border-b border-slate-200 dark:border-slate-800 pb-1"
                     />
-                    <div className="text-right">
-                      <span className="text-[10px] text-slate-400 block font-bold">Amount</span>
-                      <span className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 ui-number">
-                        ${customAmountStr || '0.00'}
-                      </span>
+                    <div className="flex items-end justify-between gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleNumpadKey('C')}
+                        disabled={!customAmountStr}
+                        className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold text-slate-500 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                      >
+                        Clear (C)
+                      </button>
+                      <div className="text-right">
+                        <span className="text-[10px] text-slate-400 block font-bold">Amount</span>
+                        <span className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 ui-number">
+                          {formatCurrency(isCustomAmountValid ? parsedCustomAmount : 0)}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -537,9 +779,9 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                         key={val}
                         type="button"
                         onClick={() => setCustomAmountStr(val)}
-                        className="min-h-[40px] py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl font-bold text-xs cursor-pointer ui-number"
+                        className="min-h-[40px] py-1.5 px-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl font-bold text-[11px] cursor-pointer ui-number"
                       >
-                        ${val}
+                        {formatCurrency(parseFloat(val))}
                       </button>
                     ))}
                   </div>
@@ -551,7 +793,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                         key={btn}
                         type="button"
                         onClick={() => handleNumpadKey(btn)}
-                        className="min-h-[48px] py-3 bg-white dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-extrabold text-sm rounded-xl border border-slate-200 dark:border-slate-700 active:scale-95 transition-all shadow-2xs cursor-pointer"
+                        className="min-h-[46px] py-2.5 bg-white dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-extrabold text-sm rounded-xl border border-slate-200 dark:border-slate-700 active:scale-95 transition-all shadow-2xs cursor-pointer"
                       >
                         {btn}
                       </button>
@@ -563,11 +805,11 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 <button
                   type="button"
                   onClick={handleAddCustomAmount}
-                  disabled={!parseFloat(customAmountStr)}
-                  className="w-full min-h-[48px] mt-3 py-3 bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 dark:text-slate-950 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md disabled:opacity-40 transition-all cursor-pointer ui-number"
+                  disabled={!isCustomAmountValid}
+                  className="w-full min-h-[46px] mt-3 py-2.5 px-3 bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 dark:text-slate-950 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md disabled:opacity-40 transition-all cursor-pointer ui-number"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>Add Custom Item (${customAmountStr || '0.00'})</span>
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>Add Custom ({formatCurrency(isCustomAmountValid ? parsedCustomAmount : 0)})</span>
                 </button>
               </div>
             </div>
@@ -576,8 +818,8 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
 
         {/* RIGHT COLUMN: EXPRESS CHECKOUT & CART PANEL */}
         <div
-          className={`w-full lg:w-[340px] xl:w-96 flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs lg:overflow-hidden shrink-0 ${
-            mobileTab === 'cart' ? 'flex' : 'hidden lg:flex'
+          className={`w-full md:w-[300px] lg:w-[320px] xl:w-[356px] 2xl:w-[388px] flex-col min-h-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs md:overflow-hidden shrink-0 ${
+            mobileTab === 'cart' ? 'flex' : 'hidden md:flex'
           }`}
         >
           {/* Customer Bar */}
@@ -589,34 +831,66 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 <span className="text-xs font-black text-slate-900 dark:text-white truncate block">
                   {selectedPosCustomer ? selectedPosCustomer.name : 'Walk-in Retail Guest'}
                 </span>
+                {selectedPosCustomer && (
+                  <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 block ui-number">
+                    {selectedPosCustomer.tier} · {selectedPosCustomer.loyaltyPoints} pts
+                  </span>
+                )}
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowCustomerSearch(!showCustomerSearch)}
-              className="min-h-[40px] px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-            >
-              {selectedPosCustomer ? 'Change' : 'Attach'}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {selectedPosCustomer && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedPosCustomer(null)}
+                  className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-500 hover:text-rose-500 flex items-center justify-center cursor-pointer"
+                  aria-label="Remove attached customer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowCustomerSearch(!showCustomerSearch)}
+                className="min-h-[38px] px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                {selectedPosCustomer ? 'Change' : 'Attach'}
+              </button>
+            </div>
           </div>
 
           {/* Quick Customer Search Dropdown */}
           {showCustomerSearch && (
-            <div className="p-2 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 space-y-1.5 max-h-44 overflow-y-auto animate-in slide-in-from-top-2">
+            <div className="p-2.5 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 space-y-1.5 max-h-52 overflow-y-auto shrink-0">
+              <input
+                type="text"
+                value={customerQuery}
+                onChange={(e) => setCustomerQuery(e.target.value)}
+                placeholder="Filter by name, email, phone..."
+                className="w-full min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+              />
               <button
                 type="button"
-                onClick={() => { setSelectedPosCustomer(null); setShowCustomerSearch(false); }}
-                className="w-full min-h-[40px] text-left px-2.5 py-2 text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg"
+                onClick={() => {
+                  setSelectedPosCustomer(null);
+                  setShowCustomerSearch(false);
+                  setCustomerQuery('');
+                }}
+                className="w-full min-h-[38px] text-left px-2.5 py-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg cursor-pointer"
               >
                 ● Walk-in Retail Guest (Default)
               </button>
-              {customers.map((c) => (
+              {filteredCustomers.map((c) => (
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => { setSelectedPosCustomer(c); setShowCustomerSearch(false); }}
-                  className="w-full min-h-[40px] text-left px-2.5 py-2 text-xs font-extrabold text-slate-800 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 rounded-lg flex items-center justify-between"
+                  onClick={() => {
+                    setSelectedPosCustomer(c);
+                    setShowCustomerSearch(false);
+                    setCustomerQuery('');
+                  }}
+                  className="w-full min-h-[38px] text-left px-2.5 py-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 rounded-lg flex items-center justify-between cursor-pointer"
                 >
                   <span className="truncate">{c.name}</span>
                   <span className="text-[10px] text-slate-400 shrink-0 ml-2">{c.tier}</span>
@@ -626,12 +900,14 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
           )}
 
           {/* CART ITEMS LIST */}
-          <div className="flex-1 min-h-[220px] lg:overflow-y-auto p-3 space-y-2.5 custom-scrollbar">
+          <div className="flex-1 min-h-[160px] md:min-h-0 md:overflow-y-auto p-3 space-y-2.5 custom-scrollbar">
             {posCart.length === 0 ? (
-              <div className="h-full min-h-[180px] flex flex-col items-center justify-center text-center p-6 text-slate-400 space-y-2">
+              <div className="h-full min-h-[160px] flex flex-col items-center justify-center text-center p-5 text-slate-400 space-y-2">
                 <ShoppingBag className="w-10 h-10 stroke-1 opacity-40 text-slate-400" />
                 <p className="text-xs font-bold text-slate-600 dark:text-slate-300">Register Cart is Empty</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Tap item tiles or use keypad to add sales items.</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Tap item tiles, scan a barcode, or use the keypad to ring up items.
+                </p>
               </div>
             ) : (
               posCart.map((item) => {
@@ -639,7 +915,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 return (
                   <div
                     key={item.variantId}
-                    className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-2"
+                    className="p-2.5 sm:p-3 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-2"
                   >
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="min-w-0 flex-1">
@@ -647,7 +923,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                           {item.productName}
                         </h5>
                         <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 font-mono ui-number mt-0.5">
-                          {item.variantName} • {formatCurrency(item.price)}
+                          {item.variantName} · {formatCurrency(item.price)}
                         </p>
                       </div>
                       <span className="font-mono font-black text-xs sm:text-sm text-slate-900 dark:text-white ui-number shrink-0">
@@ -665,7 +941,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
-                      <span className="w-6 text-center font-mono font-black text-xs text-slate-900 dark:text-white ui-number">
+                      <span className="w-7 text-center font-mono font-black text-xs text-slate-900 dark:text-white ui-number">
                         {item.quantity}
                       </span>
                       <button
@@ -693,7 +969,42 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
           </div>
 
           {/* CART TOTALS & EXPRESS CHECKOUT BUTTONS */}
-          <div className="p-3.5 bg-slate-900 text-white shrink-0 space-y-3 rounded-b-2xl">
+          <div className="p-3 sm:p-3.5 bg-slate-900 text-white shrink-0 space-y-2.5 rounded-b-2xl">
+            {/* Shift Closed Prompt */}
+            {!isShiftOpen && (
+              <div className="px-2.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-between gap-2 text-xs">
+                <span className="text-amber-300 font-semibold flex items-center gap-1.5 min-w-0">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Shift closed. Open shift to sell.</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenShift}
+                  className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-lg text-[11px] shrink-0 cursor-pointer"
+                >
+                  Open Shift
+                </button>
+              </div>
+            )}
+
+            {/* Server / Checkout Error Alert */}
+            {checkoutError && (
+              <div
+                role="alert"
+                className="px-2.5 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs flex items-start justify-between gap-2"
+              >
+                <span className="leading-snug font-semibold break-words min-w-0 flex-1">{checkoutError}</span>
+                <button
+                  type="button"
+                  onClick={() => setCheckoutError(null)}
+                  className="text-rose-300 hover:text-white shrink-0 p-0.5 cursor-pointer"
+                  aria-label="Dismiss checkout error"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* Totals Summary */}
             <div className="space-y-1 font-mono text-xs border-b border-slate-800 pb-2">
               <div className="flex justify-between text-slate-400">
@@ -701,7 +1012,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 <span className="ui-number">{formatCurrency(subtotal)}</span>
               </div>
               <div className="flex justify-between text-slate-400">
-                <span>Tax (10%):</span>
+                <span>Estimated Tax:</span>
                 <span className="ui-number">{formatCurrency(tax)}</span>
               </div>
               <div className="flex justify-between text-sm sm:text-base font-black text-amber-400 pt-1">
@@ -715,12 +1026,12 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
               <span className="text-[10px] text-slate-400 uppercase font-black tracking-wider block mb-1.5">
                 Fast Cash Tender Options
               </span>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   disabled={posCart.length === 0 || isProcessingExpress}
                   onClick={() => handleExpressCheckout('Cash', total)}
-                  className="min-h-[44px] py-2 px-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 rounded-xl text-xs font-black transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
+                  className="min-h-[40px] py-1.5 px-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 rounded-xl text-xs font-black transition-all active:scale-95 disabled:opacity-40 cursor-pointer whitespace-nowrap"
                 >
                   Exact Cash
                 </button>
@@ -731,7 +1042,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                     type="button"
                     disabled={posCart.length === 0 || isProcessingExpress || total > amt}
                     onClick={() => handleExpressCheckout('Cash', amt)}
-                    className="min-h-[44px] py-2 px-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white rounded-xl text-xs font-black transition-all active:scale-95 disabled:opacity-30 cursor-pointer ui-number"
+                    className="min-h-[40px] py-1.5 px-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white rounded-xl text-xs font-black transition-all active:scale-95 disabled:opacity-30 cursor-pointer ui-number whitespace-nowrap"
                   >
                     ${amt} Cash
                   </button>
@@ -740,25 +1051,35 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
             </div>
 
             {/* BIG ACTION CHECKOUT BUTTONS */}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 disabled={posCart.length === 0 || isProcessingExpress}
                 onClick={() => handleExpressCheckout('Credit Card')}
-                className="min-h-[48px] py-3 bg-sky-600 hover:bg-sky-500 text-white rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
+                className="min-h-[46px] py-2.5 px-2 bg-sky-600 hover:bg-sky-500 text-white rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
               >
                 <CreditCard className="w-4 h-4 shrink-0" />
-                <span>Card / Tap</span>
+                <span className="truncate">{isProcessingExpress ? 'Saving...' : 'Card'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={posCart.length === 0 || isProcessingExpress}
+                onClick={() => handleExpressCheckout('Mobile Money')}
+                className="min-h-[46px] py-2.5 px-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
+              >
+                <Smartphone className="w-4 h-4 shrink-0" />
+                <span className="truncate">Mobile</span>
               </button>
 
               <button
                 type="button"
                 disabled={posCart.length === 0 || isProcessingExpress}
                 onClick={() => handleExpressCheckout('Cash', total)}
-                className="min-h-[48px] py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-2xl flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
+                className="min-h-[46px] py-2.5 px-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-2xl flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
               >
                 <Banknote className="w-4 h-4 shrink-0" />
-                <span>Express Cash</span>
+                <span className="truncate">{isProcessingExpress ? 'Wait...' : 'Cash'}</span>
               </button>
             </div>
 
@@ -766,8 +1087,12 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
             {posCart.length > 0 && (
               <button
                 type="button"
-                onClick={clearPosCart}
-                className="w-full min-h-[40px] text-center text-xs text-slate-400 hover:text-rose-400 font-bold uppercase tracking-wider cursor-pointer rounded-xl hover:bg-slate-800/70 transition-colors"
+                disabled={isProcessingExpress}
+                onClick={() => {
+                  clearPosCart();
+                  setCheckoutError(null);
+                }}
+                className="w-full min-h-[38px] text-center text-xs text-slate-400 hover:text-rose-400 font-bold uppercase tracking-wider cursor-pointer rounded-xl hover:bg-slate-800/70 transition-colors disabled:opacity-40"
               >
                 Clear Cart
               </button>
@@ -776,19 +1101,19 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
         </div>
       </div>
 
-      {/* 4. MOBILE FLOATING EXPRESS CHECKOUT BOTTOM BAR (When on Tiles or Keypad tab with items) */}
+      {/* 4. MOBILE DOCKED EXPRESS CHECKOUT BOTTOM BAR (Anchored cleanly above bottom nav on screens < md) */}
       {mobileTab !== 'cart' && posCart.length > 0 && (
-        <div className="sticky bottom-20 lg:hidden z-20 mx-2 mb-2 bg-slate-900 border border-slate-700 rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xl shrink-0">
+        <div className="fixed bottom-[68px] inset-x-3 sm:inset-x-6 md:hidden z-30 bg-slate-900 border border-slate-700 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-2xl">
           <div className="min-w-0">
-            <span className="text-[10px] text-slate-400 font-bold uppercase block">Current Total</span>
-            <span className="text-sm font-black text-amber-400 font-mono ui-number truncate block">
-              {totalItemCount} items • {formatCurrency(total)}
+            <span className="text-[10px] text-slate-400 font-bold uppercase block">Active Cart Total</span>
+            <span className="text-xs sm:text-sm font-black text-amber-400 font-mono ui-number truncate block">
+              {totalItemCount} {totalItemCount === 1 ? 'item' : 'items'} · {formatCurrency(total)}
             </span>
           </div>
           <button
             type="button"
             onClick={() => setMobileTab('cart')}
-            className="min-h-[44px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-lg active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[40px] px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-lg active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
           >
             <span>Express Pay</span>
             <ArrowRight className="w-4 h-4" />
@@ -796,43 +1121,107 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
         </div>
       )}
 
-      {/* 5. COMPLETED ORDER & CHANGE DUE EXPRESS MODAL OVERLAY */}
-      {completedOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 animate-in zoom-in-95">
-          <div className="bg-slate-900 border border-slate-800 text-white rounded-3xl w-full max-w-md p-5 sm:p-6 shadow-2xl text-center space-y-4 sm:space-y-5">
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-3xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center mx-auto shadow-lg animate-bounce">
-              <CheckCircle2 className="w-8 h-8 sm:w-9 sm:h-9" />
+      {/* 5. MULTI-VARIANT PICKER MODAL */}
+      <Modal
+        isOpen={Boolean(variantPickerProduct)}
+        onClose={() => setVariantPickerProduct(null)}
+        title={variantPickerProduct ? `Select Option · ${variantPickerProduct.name}` : 'Select Variant'}
+        size="sm"
+      >
+        {variantPickerProduct && (
+          <div className="space-y-2">
+            {variantPickerProduct.variants.map((variant) => {
+              const stock = getLocationStockForVariant(variant, currentLocationId);
+              const qtyInCart = posCart.find((i) => i.variantId === variant.id)?.quantity || 0;
+              return (
+                <button
+                  key={variant.id}
+                  type="button"
+                  onClick={() => {
+                    addToPosCart(variantPickerProduct, variant);
+                    setCheckoutError(null);
+                    setVariantPickerProduct(null);
+                  }}
+                  className="w-full min-h-[56px] p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-amber-500 bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                        {variant.name}
+                      </span>
+                      {qtyInCart > 0 && (
+                        <span className="text-[11px] font-black text-amber-600 dark:text-amber-400 ui-number">
+                          ({qtyInCart} in cart)
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono ui-number truncate">
+                      {variant.sku} ·{' '}
+                      <span className={stock > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}>
+                        {stock > 0 ? `${stock} in stock` : 'Out of stock'}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono font-black text-sm text-amber-600 dark:text-amber-400 ui-number">
+                      {formatCurrency(getEffectivePrice(variant))}
+                    </span>
+                    <span className="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center font-black">
+                      <Plus className="w-4 h-4" />
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </Modal>
+
+      {/* 6. COMPLETED ORDER & CHANGE DUE EXPRESS MODAL */}
+      <Modal
+        isOpen={Boolean(completedOrder)}
+        onClose={handleDismissCompletedOrder}
+        title={completedOrder ? `Express Sale Complete · #${completedOrder.orderNumber}` : 'Sale Complete'}
+        size="sm"
+      >
+        {completedOrder && (
+          <div className="text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-8 h-8" />
             </div>
 
             <div>
-              <span className="text-xs font-black uppercase tracking-widest text-emerald-400">
-                EXPRESS TRANSACTION SUCCESSFUL
+              <span className="text-xs font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
+                Express Transaction Recorded
               </span>
-              <h3 className="text-lg sm:text-xl font-black text-white mt-1">Receipt #{completedOrder.orderNumber}</h3>
-              <p className="text-xs text-slate-400 mt-1">Order processed in Quick Sale Register Mode.</p>
+              <h3 className="text-lg font-black text-slate-900 dark:text-white mt-1 ui-number">
+                Order #{completedOrder.orderNumber}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Processed at {currentLocation.name} by {posShift.cashierName}.
+              </p>
             </div>
 
-            {/* Change Due Highlight Box */}
-            <div className="p-3.5 sm:p-4 bg-slate-800/80 border border-slate-700 rounded-2xl space-y-2 font-mono ui-number">
-              <div className="flex justify-between text-slate-400 text-xs">
+            <div className="p-3.5 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-2 font-mono ui-number">
+              <div className="flex justify-between text-slate-500 dark:text-slate-400 text-xs">
                 <span>Total Charge:</span>
                 <span>{formatCurrency(completedOrder.totalAmount)}</span>
               </div>
-              <div className="flex justify-between text-slate-400 text-xs">
+              <div className="flex justify-between text-slate-500 dark:text-slate-400 text-xs">
                 <span>Tender Amount:</span>
-                <span>{formatCurrency(lastTendered || completedOrder.totalAmount)}</span>
+                <span>{formatCurrency(lastTendered ?? completedOrder.totalAmount)}</span>
               </div>
-              <div className="flex justify-between text-base sm:text-lg font-black text-emerald-400 pt-2 border-t border-slate-700">
+              <div className="flex justify-between text-base font-black text-emerald-600 dark:text-emerald-400 pt-2 border-t border-slate-200 dark:border-slate-700">
                 <span>CHANGE DUE:</span>
-                <span>{formatCurrency(lastChangeDue || 0)}</span>
+                <span>{formatCurrency(lastChangeDue ?? 0)}</span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => onOpenReceipt(completedOrder)}
-                className="min-h-[44px] py-2.5 sm:py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-2xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer border border-slate-700"
+                onClick={handlePrintCompletedReceipt}
+                className="min-h-[44px] py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-2xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer border border-slate-200 dark:border-slate-700"
               >
                 <Receipt className="w-4 h-4" />
                 <span>Print Receipt</span>
@@ -840,21 +1229,18 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setCompletedOrder(null);
-                  setLastChangeDue(null);
-                  setLastTendered(null);
-                }}
-                className="min-h-[44px] py-2.5 sm:py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                onClick={handleDismissCompletedOrder}
+                className="min-h-[44px] py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
               >
                 <ArrowRight className="w-4 h-4" />
                 <span>Next Customer</span>
               </button>
             </div>
           </div>
-        </div>
-      )}
-      {/* 6. BARCODE & QR CODE SCANNER MODAL */}
+        )}
+      </Modal>
+
+      {/* 7. BARCODE & QR CODE SCANNER MODAL */}
       <BarcodeQrScannerModal
         isOpen={showScannerModal}
         onClose={() => setShowScannerModal(false)}

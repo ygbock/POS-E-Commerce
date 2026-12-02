@@ -20,6 +20,8 @@ async function main() {
   const analytics = read('src/components/dashboard/AdvancedAnalyticsView.tsx');
   const header = read('src/components/layout/Header.tsx');
   const bottomNav = read('src/components/layout/AdminMobileBottomNav.tsx');
+  const pos = read('src/components/pos/PosTerminal.tsx');
+  const quickSale = read('src/components/pos/QuickSaleView.tsx');
 
   // 1. StockManagement header, KPI strip, subtabs, card grids, modals
   expectIncludes(stock, 'flex-col lg:flex-row lg:items-center', 'StockManagement header must stack on mobile and tablet before lg.');
@@ -71,7 +73,24 @@ async function main() {
   expectIncludes(header, 'flex-1 min-w-0 max-w-[180px]', 'Header search input must shrink gracefully on narrow mobile viewports.');
   expectIncludes(bottomNav, "'inventory'", 'AdminMobileBottomNav must highlight Inventory across all inventory sub-routes.');
 
-  console.log('  [PASS] StockManagement, BatchLotManagement, ProductManagement, ExecutiveDashboard, AdvancedAnalyticsView, Header, and AdminMobileBottomNav passed responsive verification.\n');
+  // 6. POS Register & QuickSaleView responsive layout and functional safeguards
+  expectIncludes(pos, 'fixed bottom-[68px] inset-x-3 sm:inset-x-6 md:hidden', 'PosTerminal active cart CTA bar must dock cleanly above bottom nav on mobile instead of floating mid-screen.');
+  expectNotIncludes(pos, 'sticky bottom-20', 'PosTerminal must not use sticky bottom-20 which floats in the middle of mobile catalog screens.');
+  expectIncludes(pos, 'flex-1 flex flex-col md:flex-row gap-3 sm:gap-4 min-h-0 md:overflow-hidden', 'PosTerminal dual-panel register workspace must switch cleanly to side-by-side layout at md tablet width.');
+  expectIncludes(pos, 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4', 'PosTerminal product grid must use 2 columns on mobile and adapt cleanly across tablet and desktop.');
+  expectIncludes(pos, 'flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar sm:flex-wrap', 'PosTerminal register action toolbar must stay on one scrollable row on mobile.');
+  expectNotIncludes(pos, 'xl:hidden shrink-0 px-3 py-2 bg-amber-500', 'PosTerminal Tablet Quick Sale button must remain accessible across tablet and desktop widths.');
+
+  expectIncludes(quickSale, 'fixed bottom-[68px] inset-x-3 sm:inset-x-6 md:hidden', 'QuickSaleView express pay bar must dock cleanly above bottom nav on mobile.');
+  expectNotIncludes(quickSale, 'sticky bottom-20', 'QuickSaleView must not use sticky bottom-20.');
+  expectIncludes(quickSale, 'flex-1 flex flex-col md:flex-row min-h-0 md:overflow-hidden', 'QuickSaleView must switch to side-by-side dual-panel split at md tablet width.');
+  expectIncludes(quickSale, 'setTabletLeftMode', 'QuickSaleView must provide a tablet Tiles/Keypad switcher so custom keypad is never buried below tiles.');
+  expectIncludes(quickSale, 'await processPosCheckout(paymentRecords)', 'QuickSaleView express checkout must await the async processPosCheckout promise.');
+  expectIncludes(quickSale, 'setCheckoutError', 'QuickSaleView must catch and display checkout errors inline.');
+  expectIncludes(quickSale, 'setVariantPickerProduct', 'QuickSaleView must support choosing variants on multi-variant products.');
+  expectIncludes(quickSale, '(item.taxRate ?? 10) / 100', 'QuickSaleView must calculate per-item tax instead of hardcoded 10%.');
+
+  console.log('  [PASS] StockManagement, BatchLotManagement, ProductManagement, ExecutiveDashboard, AdvancedAnalyticsView, PosTerminal, QuickSaleView, Header, and AdminMobileBottomNav passed responsive verification.\n');
 }
 
 main().catch((error) => {

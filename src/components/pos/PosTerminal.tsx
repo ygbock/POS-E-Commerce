@@ -472,7 +472,7 @@ export const PosTerminal: React.FC = () => {
 
   if (posMode === 'quick_sale') {
     return (
-      <div className="min-h-[calc(100dvh-10.5rem)] lg:min-h-[620px] lg:h-[calc(100vh-9.5rem)]">
+      <div className="min-h-[calc(100dvh-10.5rem)] md:h-[calc(100dvh-8.5rem)] lg:h-[calc(100dvh-9rem)] md:min-h-[560px]">
         <QuickSaleView
           onSwitchToStandard={() => setPosMode('standard')}
           onOpenReceipt={(order) => setCompletedOrder(order)}
@@ -487,66 +487,71 @@ export const PosTerminal: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col min-h-[calc(100dvh-10.5rem)] space-y-3 lg:space-y-4">
+    <div className="flex flex-col min-h-[calc(100dvh-10.5rem)] md:h-[calc(100dvh-8.5rem)] lg:h-[calc(100dvh-9rem)] md:min-h-[560px] gap-2.5 sm:gap-3">
       
-      {/* 1. TOP RESPONSIVE HEADER & REGISTER CONTROLS */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col gap-3 shrink-0">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Branch & Register Status Info */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold shrink-0">
-              <Store className="w-5 h-5" />
+      {/* 1. COMPACT REGISTER COMMAND HEADER */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-3 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col gap-2.5 shrink-0">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          {/* Branch & Register Info (Clean unboxed metadata) */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold shrink-0">
+              <Store className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white tracking-tight">
                   POS Register #01
                 </h2>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${
-                  posShift.status === 'Open'
-                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                    : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                }`}>
-                  ● {posShift.status} Shift
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                <span
+                  className={`text-[11px] font-bold whitespace-nowrap ${
+                    posShift.status === 'Open'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {posShift.status} Shift
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                Location: <strong className="text-slate-800 dark:text-slate-200">{currentLocation.name}</strong> • Cashier: <strong className="text-slate-800 dark:text-slate-200">{posShift.cashierName}</strong>
+                <strong className="text-slate-700 dark:text-slate-200 font-semibold">{currentLocation.name}</strong>
+                <span aria-hidden="true" className="mx-1.5">·</span>
+                <span>Cashier: <strong className="text-slate-700 dark:text-slate-200 font-semibold">{posShift.cashierName}</strong></span>
               </p>
             </div>
           </div>
 
           {/* Offline / Synchronization Status Indicator */}
-          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs shrink-0">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between sm:justify-end gap-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700/80 rounded-xl px-3 py-1.5 text-xs shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
               {isMockOffline ? (
-                <span className="flex items-center text-amber-600 dark:text-amber-400 font-bold gap-1.5">
-                  <WifiOff className="w-4 h-4 animate-pulse shrink-0" />
+                <span className="flex items-center text-amber-600 dark:text-amber-400 font-bold gap-1.5 whitespace-nowrap">
+                  <WifiOff className="w-3.5 h-3.5 shrink-0" />
                   <span>Simulated Offline</span>
                 </span>
               ) : networkState === 'offline' ? (
-                <span className="flex items-center text-rose-600 dark:text-rose-400 font-bold gap-1.5">
-                  <WifiOff className="w-4 h-4 animate-pulse shrink-0" />
+                <span className="flex items-center text-rose-600 dark:text-rose-400 font-bold gap-1.5 whitespace-nowrap">
+                  <WifiOff className="w-3.5 h-3.5 shrink-0" />
                   <span>Offline</span>
                 </span>
               ) : networkState === 'syncing' ? (
-                <span className="flex items-center text-sky-600 dark:text-sky-400 font-bold gap-1.5 animate-pulse">
-                  <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
-                  <span className="ui-number">Syncing ({pendingCount} pending)</span>
+                <span className="flex items-center text-sky-600 dark:text-sky-400 font-bold gap-1.5 whitespace-nowrap">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span className="ui-number">Syncing ({pendingCount})</span>
                 </span>
               ) : networkState === 'synced' ? (
-                <span className="flex items-center text-emerald-600 dark:text-emerald-400 font-bold gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span className="flex items-center text-emerald-600 dark:text-emerald-400 font-bold gap-1.5 whitespace-nowrap">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                   <span>Synced</span>
                 </span>
               ) : networkState === 'sync_failed' ? (
-                <span className="flex items-center text-amber-600 dark:text-amber-400 font-bold gap-1.5 animate-pulse">
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span className="ui-number">Sync Failed ({pendingCount} pending)</span>
+                <span className="flex items-center text-amber-600 dark:text-amber-400 font-bold gap-1.5 whitespace-nowrap">
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                  <span className="ui-number">Sync Failed ({pendingCount})</span>
                 </span>
               ) : (
-                <span className="flex items-center text-emerald-600 dark:text-emerald-400 font-bold gap-1.5">
-                  <Wifi className="w-4 h-4 shrink-0" />
+                <span className="flex items-center text-emerald-600 dark:text-emerald-400 font-bold gap-1.5 whitespace-nowrap">
+                  <Wifi className="w-3.5 h-3.5 shrink-0" />
                   <span>Online</span>
                 </span>
               )}
@@ -555,15 +560,15 @@ export const PosTerminal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => syncService.sync()}
-                  className="px-2.5 py-1 bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-bold rounded-lg transition-all cursor-pointer"
+                  className="px-2 py-1 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                 >
                   Sync Now
                 </button>
               )}
             </div>
 
-            <label className="pl-2.5 border-l border-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer select-none min-h-[28px]">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Simulate Offline</span>
+            <label className="pl-2.5 border-l border-slate-200 dark:border-slate-700 flex items-center gap-1.5 cursor-pointer select-none min-h-[28px] shrink-0">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">Simulate Offline</span>
               <input
                 type="checkbox"
                 checked={isMockOffline}
@@ -578,15 +583,15 @@ export const PosTerminal: React.FC = () => {
           </div>
         </div>
 
-        {/* Action Controls - Responsive Grid on Mobile, Wrapping Flex Row on Tablet & Desktop */}
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+        {/* Action Controls - Single Scrollable Toolbar Row on Mobile, Wrapping Flex on Tablet & Desktop */}
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar sm:flex-wrap pt-0.5">
           <button
             type="button"
             onClick={() => setPosMode('quick_sale')}
-            className="xl:hidden px-3.5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer min-h-[44px] whitespace-nowrap"
-            title="Tablet & Mobile Quick Sale Mode for fast line-busting"
+            className="shrink-0 px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer min-h-[40px] whitespace-nowrap"
+            title="Switch to Tablet & Express Quick Sale Mode"
           >
-            <Zap className="w-4 h-4 fill-slate-950 shrink-0" />
+            <Zap className="w-3.5 h-3.5 fill-slate-950 shrink-0" />
             <span className="hidden sm:inline">Tablet Quick Sale</span>
             <span className="sm:hidden">Quick Sale</span>
           </button>
@@ -595,10 +600,10 @@ export const PosTerminal: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowHeldModal(true)}
-              className="px-3.5 py-2.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] whitespace-nowrap ui-number"
+              className="shrink-0 px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-h-[40px] whitespace-nowrap ui-number"
             >
-              <Play className="w-4 h-4 shrink-0" />
-              <span>Held Carts ({heldCarts.length})</span>
+              <Play className="w-3.5 h-3.5 shrink-0" />
+              <span>Held ({heldCarts.length})</span>
             </button>
           )}
 
@@ -662,10 +667,10 @@ export const PosTerminal: React.FC = () => {
               };
               setCompletedOrder(targetOrder as Order);
             }}
-            className="px-3.5 py-2.5 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] whitespace-nowrap"
+            className="shrink-0 px-3 py-2 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-h-[40px] whitespace-nowrap"
             title="Design & test thermal receipt templates and QR code printing"
           >
-            <Receipt className="w-4 h-4 text-indigo-500 shrink-0" />
+            <Receipt className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
             <span className="hidden sm:inline">Receipt Studio & QR</span>
             <span className="sm:hidden">Receipts</span>
           </button>
@@ -673,20 +678,19 @@ export const PosTerminal: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowCashMovementModal(true)}
-            className="px-3.5 py-2.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] whitespace-nowrap"
+            className="shrink-0 px-3 py-2 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-h-[40px] whitespace-nowrap"
             title="Record Cash In or Cash Out movements from the register drawer"
           >
-            <Banknote className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span className="hidden sm:inline">Cash In / Out</span>
-            <span className="sm:hidden">Cash In/Out</span>
+            <Banknote className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            <span>Cash In/Out</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowReturnModal(true)}
-            className="px-3.5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] whitespace-nowrap"
+            className="shrink-0 px-3 py-2 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-h-[40px] whitespace-nowrap"
           >
-            <RotateCcw className="w-4 h-4 text-amber-500 shrink-0" />
+            <RotateCcw className="w-3.5 h-3.5 text-amber-500 shrink-0" />
             <span className="hidden sm:inline">Process Return</span>
             <span className="sm:hidden">Returns</span>
           </button>
@@ -694,58 +698,53 @@ export const PosTerminal: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowShiftModal(true)}
-            className="px-3.5 py-2.5 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] whitespace-nowrap"
+            className="shrink-0 px-3 py-2 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-h-[40px] whitespace-nowrap"
           >
-            <Calculator className="w-4 h-4 shrink-0" />
+            <Calculator className="w-3.5 h-3.5 text-sky-500 shrink-0" />
             <span className="hidden sm:inline">Shift & Reconciliation</span>
             <span className="sm:hidden">Reconcile</span>
           </button>
         </div>
       </div>
 
-      {/* 2. MOBILE & TABLET VIEW TOGGLE TABS (Visible only below lg breakpoint) */}
-      <div className="grid grid-cols-2 lg:hidden bg-slate-200/70 dark:bg-slate-800 p-1 rounded-2xl border border-slate-300/60 dark:border-slate-700 gap-1 shrink-0">
+      {/* 2. MOBILE VIEW TOGGLE TABS (Visible only below md; md+ uses side-by-side POS split) */}
+      <div className="grid grid-cols-2 md:hidden bg-slate-200/70 dark:bg-slate-800 p-1 rounded-2xl border border-slate-300/60 dark:border-slate-700 gap-1 shrink-0">
         <button
           type="button"
           onClick={() => setMobileTab('catalog')}
-          className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 min-w-0 ${
+          className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 min-w-0 whitespace-nowrap ${
             mobileTab === 'catalog'
               ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
               : 'text-slate-600 dark:text-slate-400'
           }`}
         >
           <ShoppingBag className="w-4 h-4 shrink-0" />
-          <span className="truncate sm:hidden">Catalog & Scan</span>
-          <span className="truncate hidden sm:inline">Product Catalog & Scanner</span>
+          <span className="truncate">Catalog & Scan</span>
         </button>
 
         <button
           type="button"
           onClick={() => setMobileTab('cart')}
-          className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 min-w-0 relative ${
+          className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 min-w-0 whitespace-nowrap ${
             mobileTab === 'cart'
               ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
               : 'text-slate-600 dark:text-slate-400'
           }`}
         >
           <Receipt className="w-4 h-4 shrink-0" />
-          <span className="truncate sm:hidden">Cart</span>
-          <span className="truncate hidden sm:inline">Register Cart</span>
-          {cartTotalItemCount > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-black whitespace-nowrap ui-number shrink-0">
-              {cartTotalItemCount} • {formatCurrency(cartTotal)}
-            </span>
-          )}
+          <span className="truncate ui-number">
+            Cart{cartTotalItemCount > 0 ? ` (${cartTotalItemCount} · ${formatCurrency(cartTotal)})` : ''}
+          </span>
         </button>
       </div>
 
-      {/* 3. DUAL-PANEL REGISTER WORKSPACE */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-3 sm:gap-4 min-h-0 lg:min-h-[620px] lg:h-[calc(100vh-14.5rem)] lg:overflow-hidden">
+      {/* 3. DUAL-PANEL REGISTER WORKSPACE (Side-by-side from md tablet up to desktop) */}
+      <div className="flex-1 flex flex-col md:flex-row gap-3 sm:gap-4 min-h-0 md:overflow-hidden">
         
         {/* LEFT PANEL: BARCODE SCANNER & PRODUCT CATALOG */}
         <div
-          className={`flex-1 min-w-0 flex-col bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 p-3.5 sm:p-5 shadow-xs lg:overflow-hidden ${
-            mobileTab === 'cart' ? 'hidden lg:flex' : 'flex'
+          className={`flex-1 min-w-0 min-h-0 flex-col bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 p-3 sm:p-4 lg:p-5 shadow-xs md:overflow-hidden ${
+            mobileTab === 'cart' ? 'hidden md:flex' : 'flex'
           }`}
         >
           {/* Unified Single Search Bar & Camera Scanner */}
@@ -833,7 +832,11 @@ export const PosTerminal: React.FC = () => {
           </div>
 
           {/* Product Cards Grid */}
-          <div className="flex-1 min-h-[320px] lg:overflow-y-auto lg:pr-1 pt-1 custom-scrollbar">
+          <div
+            className={`flex-1 min-h-[300px] md:min-h-0 md:overflow-y-auto md:pr-1 pt-1 custom-scrollbar ${
+              posCart.length > 0 && mobileTab !== 'cart' ? 'pb-20 md:pb-2' : 'pb-2'
+            }`}
+          >
             {filteredProducts.length === 0 ? (
               <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 space-y-2.5">
                 <Package className="w-10 h-10 text-slate-300 dark:text-slate-600 stroke-1.5" />
@@ -857,7 +860,7 @@ export const PosTerminal: React.FC = () => {
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 auto-rows-max pb-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5 sm:gap-3 auto-rows-max pb-2">
                 {filteredProducts.map((product) => {
                   const hasMultipleVariants = product.variants.length > 1;
                   const primaryVariant = product.variants[0];
@@ -874,9 +877,9 @@ export const PosTerminal: React.FC = () => {
                       key={product.id}
                       type="button"
                       onClick={() => handleProductCardClick(product)}
-                      className="bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 flex flex-col justify-between cursor-pointer transition-all hover:shadow-md hover:border-sky-500/50 active:scale-[0.98] group text-left shadow-2xs"
+                      className="bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-2.5 sm:p-3 flex flex-col justify-between cursor-pointer transition-all hover:shadow-md hover:border-sky-500/50 active:scale-[0.98] group text-left shadow-2xs"
                     >
-                      <div className="w-full space-y-2">
+                      <div className="w-full space-y-1.5 sm:space-y-2">
                         <div className="aspect-[4/3] sm:aspect-[16/10] w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-900 relative border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-center">
                           {imageSrc ? (
                             <img
@@ -901,29 +904,29 @@ export const PosTerminal: React.FC = () => {
                           {product.name}
                         </h4>
 
-                        <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5">
+                        <div className="flex items-center justify-between gap-1.5 pt-0.5 text-[10px]">
                           <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border whitespace-nowrap ui-number ${
+                            className={`font-bold whitespace-nowrap ui-number ${
                               localStock > 5
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                ? 'text-emerald-600 dark:text-emerald-400'
                                 : localStock > 0
-                                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-500/30'
-                                : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-rose-600 dark:text-rose-400'
                             }`}
                           >
                             {localStock} in stock
                           </span>
-                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
-                            {hasMultipleVariants ? `${product.variants.length} options` : primaryVariant.sku}
+                          <span className="text-slate-400 dark:text-slate-500 font-semibold truncate">
+                            {hasMultipleVariants ? `${product.variants.length} opts` : primaryVariant.sku}
                           </span>
                         </div>
                       </div>
 
-                      <div className="w-full mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-2">
-                        <span className="text-sm font-black font-mono text-slate-900 dark:text-white ui-number truncate">
+                      <div className="w-full mt-2 pt-2 border-t border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-2">
+                        <span className="text-xs sm:text-sm font-black font-mono text-slate-900 dark:text-white ui-number truncate">
                           {formatCurrency(priceToDisplay)}
                         </span>
-                        <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 group-hover:bg-sky-600 group-hover:text-white flex items-center justify-center transition-all shrink-0">
+                        <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 group-hover:bg-sky-600 group-hover:text-white flex items-center justify-center transition-all shrink-0">
                           <Plus className="w-4 h-4" />
                         </div>
                       </div>
@@ -933,32 +936,33 @@ export const PosTerminal: React.FC = () => {
               </div>
             )}
           </div>
-
-          {/* Sticky Mobile & Tablet Checkout CTA Bar while browsing catalog */}
-          {posCart.length > 0 && (
-            <div className="sticky bottom-20 lg:hidden z-20 mt-3 bg-slate-900 dark:bg-slate-800 text-white rounded-2xl p-3 border border-slate-700/80 shadow-xl flex items-center justify-between gap-3 shrink-0">
-              <div className="min-w-0">
-                <p className="text-[10px] uppercase tracking-wider font-bold text-slate-400">Active Cart Total</p>
-                <p className="text-sm font-black text-white ui-number truncate">
-                  {cartTotalItemCount} item(s) • <span className="text-sky-400 font-mono">{formatCurrency(cartTotal)}</span>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileTab('cart')}
-                className="min-h-[44px] px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md transition-all cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <span>Review & Pay</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
         </div>
+
+        {/* Fixed Mobile Checkout CTA Dock anchored cleanly above bottom nav while browsing catalog */}
+        {posCart.length > 0 && mobileTab !== 'cart' && (
+          <div className="fixed bottom-[68px] inset-x-3 sm:inset-x-6 md:hidden z-30 bg-slate-900 dark:bg-slate-800 text-white rounded-2xl px-3.5 py-2.5 border border-slate-700/90 shadow-xl flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-wider font-bold text-slate-400">Active Cart Total</p>
+              <p className="text-xs sm:text-sm font-black text-white ui-number truncate">
+                {cartTotalItemCount} {cartTotalItemCount === 1 ? 'item' : 'items'} ·{' '}
+                <span className="text-sky-400 font-mono">{formatCurrency(cartTotal)}</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileTab('cart')}
+              className="min-h-[40px] px-3.5 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md transition-all cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span>Review & Pay</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* RIGHT PANEL: REGISTER CART & CHECKOUT TENDER */}
         <div
-          className={`w-full lg:w-[350px] xl:w-[400px] shrink-0 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 p-3.5 sm:p-5 shadow-xs flex-col justify-between lg:overflow-hidden ${
-            mobileTab === 'catalog' ? 'hidden lg:flex' : 'flex'
+          className={`w-full md:w-[312px] xl:w-[388px] 2xl:w-[416px] shrink-0 min-h-0 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 p-3.5 sm:p-4 lg:p-5 shadow-xs flex-col justify-between md:overflow-hidden ${
+            mobileTab === 'catalog' ? 'hidden md:flex' : 'flex'
           }`}
         >
           <div className="flex-1 flex flex-col min-h-0">
@@ -1045,7 +1049,7 @@ export const PosTerminal: React.FC = () => {
             </div>
 
             {/* Cart Items Scrollable List */}
-            <div className="flex-1 min-h-[220px] lg:overflow-y-auto space-y-2.5 py-2.5 lg:pr-1 custom-scrollbar">
+            <div className="flex-1 min-h-[200px] md:min-h-0 md:overflow-y-auto space-y-2.5 py-2.5 md:pr-1 custom-scrollbar">
               {posCart.length === 0 ? (
                 <div className="h-full min-h-[200px] flex flex-col items-center justify-center py-8 text-center text-slate-400 text-xs space-y-2">
                   <Receipt className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-700 stroke-1" />
@@ -1056,7 +1060,7 @@ export const PosTerminal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setMobileTab('catalog')}
-                    className="lg:hidden mt-3 min-h-[44px] px-4 py-2 bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/30 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="md:hidden mt-3 min-h-[44px] px-4 py-2 bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/30 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <ShoppingBag className="w-4 h-4" />
                     <span>Browse Catalog</span>
@@ -1232,11 +1236,11 @@ export const PosTerminal: React.FC = () => {
         </div>
       </div>
 
-      {/* 4. POS KEYBOARD SHORTCUTS QUICK REFERENCE FOOTER (Desktop / Hardware Keyboard Viewports) */}
+      {/* 4. POS KEYBOARD SHORTCUTS QUICK REFERENCE FOOTER (Desktop Hardware Keyboard Viewports) */}
       <div
         role="region"
         aria-label="POS Keyboard Shortcuts Reference"
-        className="hidden md:flex mt-2 py-1.5 px-3 bg-slate-100/90 dark:bg-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-700/80 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap items-center justify-between gap-1.5 shrink-0"
+        className="hidden lg:flex py-1.5 px-3 bg-slate-100/90 dark:bg-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-700/80 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap items-center justify-between gap-1.5 shrink-0"
       >
         <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
           <span>Shortcuts:</span>
