@@ -349,7 +349,7 @@ export class AuditRepository {
         COUNT(CASE WHEN timestamp >= CURRENT_DATE THEN 1 END) as events_today,
         COUNT(CASE WHEN timestamp >= CURRENT_DATE - INTERVAL '7 days' THEN 1 END) as events_this_week,
         COUNT(CASE WHEN action IN ('USER_SUSPENDED', 'STAFF_SUSPENDED') THEN 1 END) as staff_suspensions,
-        COUNT(CASE WHEN action IN ('USER_ROLE_CHANGED', 'ROLE_PERMISSIONS_CHANGED', 'STAFF_ROLE_UPDATED', 'USER_UPDATED') THEN 1 END) as role_permission_changes,
+        COUNT(CASE WHEN action IN ('USER_ROLE_CHANGED', 'ROLE_PERMISSIONS_CHANGED', 'STAFF_ROLE_UPDATED') THEN 1 END) as role_permission_changes,
         COUNT(CASE WHEN action ILIKE '%OWNER%' THEN 1 END) as ownership_events,
         COUNT(CASE WHEN result IN ('FAILED', 'DENIED') THEN 1 END) as failed_denied_operations,
         COUNT(CASE WHEN severity IN ('Critical', 'High') THEN 1 END) as critical_and_high
