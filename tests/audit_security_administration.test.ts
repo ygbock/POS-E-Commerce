@@ -488,6 +488,37 @@ async function runAuditSecurityTests() {
     }
 
     // -----------------------------------------------------------------
+    // TEST 8b: Role/permission metric excludes ordinary profile updates
+    // -----------------------------------------------------------------
+    try {
+      const beforeMetrics = await auditRepo.getSecurityMetrics('org_audit_alpha');
+      await auditRepo.recordEvent({
+        organization_id: 'org_audit_alpha',
+        action: 'USER_UPDATED',
+        entity_type: 'USER',
+        entity_id: 'metric_profile_update_probe',
+        severity: 'Info',
+      });
+      await auditRepo.recordEvent({
+        organization_id: 'org_audit_alpha',
+        action: 'USER_ROLE_CHANGED',
+        entity_type: 'USER',
+        entity_id: 'metric_role_change_probe',
+        severity: 'High',
+      });
+      const afterMetrics = await auditRepo.getSecurityMetrics('org_audit_alpha');
+      assert.strictEqual(
+        afterMetrics.rolePermissionChanges - beforeMetrics.rolePermissionChanges,
+        1,
+        'Ordinary USER_UPDATED events must not inflate role/permission change metrics',
+      );
+
+      markPassed('8b. Role/Permission Metrics Exclude Ordinary Profile Updates');
+    } catch (err) {
+      markFailed('8b. Role/Permission Metrics Exclude Ordinary Profile Updates', err);
+    }
+
+    // -----------------------------------------------------------------
     // TEST 9: Staff Creation Audit Event Generation
     // -----------------------------------------------------------------
     try {
