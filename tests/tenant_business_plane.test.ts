@@ -15,6 +15,13 @@ assert.equal(PERMISSIONS.LOCATIONS_MANAGE, 'locations.manage');
 assert.ok(ROLE_PERMISSIONS.admin.includes(PERMISSIONS.LOCATIONS_MANAGE));
 assert.ok(ROLE_PERMISSIONS.manager.includes(PERMISSIONS.LOCATIONS_MANAGE));
 assert.ok(ROLE_PERMISSIONS.inventory_manager.includes(PERMISSIONS.LOCATIONS_VIEW));
+assert.ok(ROLE_PERMISSIONS.business_owner.includes(PERMISSIONS.POS_VIEW));
+assert.ok(ROLE_PERMISSIONS.business_owner.includes(PERMISSIONS.POS_SELL));
+assert.ok(ROLE_PERMISSIONS.business_owner.includes(PERMISSIONS.POS_SESSION_OPEN));
+assert.ok(ROLE_PERMISSIONS.business_owner.includes(PERMISSIONS.POS_SESSION_CLOSE));
+assert.ok(ROLE_PERMISSIONS.business_owner.includes(PERMISSIONS.POS_RETURN));
+assert.ok(ROLE_PERMISSIONS.business_owner.includes(PERMISSIONS.POS_REFUND));
+assert.ok(!ROLE_PERMISSIONS.business_owner.some((p) => p === '*' || p.startsWith('platform.')));
 
 assert.deepEqual(validateLocationPayload({
   code:'STORE-01', name:'Main Store', type:'Retail Store', is_pos_enabled:true, is_active:true

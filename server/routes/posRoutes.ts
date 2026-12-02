@@ -257,6 +257,126 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
   const orderRepo = new OrderRepository(db);
 
   /**
+   * GET /api/pos/products
+   * List active POS catalog products, variants, and per-location stock balances from PostgreSQL
+   */
+  router.get(
+    '/products',
+    requireAuth(),
+    requirePermission(PERMISSIONS.POS_VIEW),
+    requireTenantAccess(),
+    async (req: Request, res: Response) => {
+      try {
+        const orgId = req.auth!.organizationId;
+        const productsRes = await db.query<any>(
+          `SELECT p.id, p.organization_id, p.name, p.slug, p.description, p.short_description,
+                  p.unit_code, p.product_type, p.status, p.channels_pos, p.channels_ecommerce,
+                  p.channels_wholesale, p.tax_rate::text, p.rating::text, p.review_count,
+                  p.tags, p.images, p.created_at, p.updated_at,
+                  COALESCE(c.name, 'General') AS category_name,
+                  COALESCE(b.name, 'Generic') AS brand_name
+             FROM products p
+             LEFT JOIN categories c ON c.id = p.category_id AND c.organization_id = p.organization_id
+             LEFT JOIN brands b ON b.id = p.brand_id AND b.organization_id = p.organization_id
+            WHERE p.organization_id = $1
+              AND p.status = 'active'
+              AND p.channels_pos = TRUE
+            ORDER BY p.created_at DESC`,
+          [orgId]
+        );
+
+        if (productsRes.rows.length === 0) {
+          return res.json({ success: true, products: [] });
+        }
+
+        const productIds = productsRes.rows.map((row) => row.id);
+        const variantsRes = await db.query<any>(
+          `SELECT pv.id, pv.product_id, pv.sku, pv.barcode, pv.name, pv.attributes,
+                  pv.cost_price::text, pv.retail_price::text, pv.wholesale_price::text,
+                  pv.member_price::text, pv.min_selling_price::text,
+                  pv.low_stock_threshold::text, pv.image_url
+             FROM product_variants pv
+            WHERE pv.organization_id = $1
+              AND pv.product_id = ANY($2::varchar[])
+            ORDER BY pv.name ASC`,
+          [orgId, productIds]
+        );
+
+        const variantIds = variantsRes.rows.map((v) => v.id);
+        const balancesByVariant = new Map<string, Record<string, number>>();
+        if (variantIds.length > 0) {
+          const balancesRes = await db.query<any>(
+            `SELECT variant_id, location_id, available_quantity::text, on_hand_quantity::text
+               FROM inventory_balances
+              WHERE organization_id = $1
+                AND variant_id = ANY($2::varchar[])`,
+            [orgId, variantIds]
+          );
+          for (const bal of balancesRes.rows) {
+            const stockMap = balancesByVariant.get(bal.variant_id) || {};
+            const qty = Number(bal.available_quantity ?? bal.on_hand_quantity ?? 0);
+            stockMap[bal.location_id] = Number.isFinite(qty) ? qty : 0;
+            balancesByVariant.set(bal.variant_id, stockMap);
+          }
+        }
+
+        const variantsByProduct = new Map<string, any[]>();
+        for (const v of variantsRes.rows) {
+          const list = variantsByProduct.get(v.product_id) || [];
+          list.push({
+            id: v.id,
+            sku: v.sku,
+            barcode: v.barcode,
+            name: v.name,
+            attributes: v.attributes || {},
+            costPrice: Number(v.cost_price || 0),
+            retailPrice: Number(v.retail_price || 0),
+            wholesalePrice: Number(v.wholesale_price || v.retail_price || 0),
+            memberPrice: Number(v.member_price || v.retail_price || 0),
+            minSellingPrice: Number(v.min_selling_price || v.retail_price || 0),
+            lowStockThreshold: Number(v.low_stock_threshold || 10),
+            image: v.image_url || undefined,
+            stockByLocation: balancesByVariant.get(v.id) || {},
+          });
+          variantsByProduct.set(v.product_id, list);
+        }
+
+        const products = productsRes.rows.map((p) => ({
+          id: p.id,
+          organizationId: p.organization_id,
+          name: p.name,
+          slug: p.slug,
+          brand: p.brand_name,
+          category: p.category_name,
+          subcategory: 'General',
+          description: p.description || '',
+          shortDescription: p.short_description || p.name,
+          unit: p.unit_code || 'pcs',
+          productType: p.product_type || 'standard',
+          status: p.status || 'active',
+          channels: {
+            pos: Boolean(p.channels_pos),
+            ecommerce: Boolean(p.channels_ecommerce),
+            wholesale: Boolean(p.channels_wholesale),
+          },
+          taxRate: Number(p.tax_rate || 0),
+          rating: Number(p.rating || 5),
+          reviewCount: Number(p.review_count || 0),
+          tags: Array.isArray(p.tags) ? p.tags : [],
+          images: Array.isArray(p.images) ? p.images : [],
+          variants: variantsByProduct.get(p.id) || [],
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+        }));
+
+        res.json({ success: true, products });
+      } catch (err) {
+        handlePosRouteError(res, err);
+      }
+    }
+  );
+
+  /**
    * GET /api/pos/products/search
    * Search catalog products/variants for POS cashier flow
    */

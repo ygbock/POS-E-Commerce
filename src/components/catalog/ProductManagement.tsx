@@ -273,8 +273,10 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({ storeBusin
         {/* Global Catalog Action Controls */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full lg:w-auto shrink-0">
           <button
-            onClick={() => handleOpenBarcode(products[0])}
-            className="px-3 sm:px-4 py-2 sm:py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold border border-slate-200/80 dark:border-slate-700 transition-all flex items-center gap-2 cursor-pointer min-h-[38px]"
+            type="button"
+            disabled={products.length === 0}
+            onClick={() => products[0] && handleOpenBarcode(products[0])}
+            className="px-3 sm:px-4 py-2 sm:py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-750 disabled:opacity-40 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold border border-slate-200/80 dark:border-slate-700 transition-all flex items-center gap-2 cursor-pointer min-h-[38px]"
           >
             <Printer className="w-4 h-4 text-sky-500" />
             <span className="hidden sm:inline">Print Barcodes & Labels</span>

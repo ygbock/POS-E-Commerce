@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useCommerce } from '../../context/CommerceContext';
+import { authClient } from '../../services/authClient';
 import { Product, ProductVariant, PaymentRecord, Order } from '../../types';
 import { BarcodeQrScannerModal } from './BarcodeQrScannerModal';
 import { Modal } from '../ui/Modal';
@@ -41,6 +42,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
 }) => {
   const {
     products,
+    serverPosProducts,
     posCart,
     addToPosCart,
     updatePosCartItemQty,
@@ -52,11 +54,14 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
     orders,
     processPosCheckout,
     posShift,
+    refreshPosState,
     currentLocation,
     currentLocationId,
     getLocationStockForVariant,
     formatCurrency,
   } = useCommerce();
+
+  const catalogProducts = serverPosProducts !== null ? serverPosProducts : products;
 
   // Mobile (< md) 3-pane switcher: 'catalog' | 'keypad' | 'cart'
   const [mobileTab, setMobileTab] = useState<'catalog' | 'keypad' | 'cart'>('catalog');
@@ -75,9 +80,10 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
   // Variant Picker Modal for multi-variant catalog items
   const [variantPickerProduct, setVariantPickerProduct] = useState<Product | null>(null);
 
-  // Custom Amount Numpad State
-  const [customAmountStr, setCustomAmountStr] = useState('');
-  const [customItemNote, setCustomItemNote] = useState('Miscellaneous Quick Item');
+  // Dual-Mode Touch Keypad State ('tender' = Cash Received & Change Calculator, 'sku' = SKU / Barcode Entry)
+  const [keypadMode, setKeypadMode] = useState<'tender' | 'sku'>('tender');
+  const [keypadValue, setKeypadValue] = useState('');
+  const [isLookingUpSku, setIsLookingUpSku] = useState(false);
 
   // Express Checkout & Change Display State
   const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
@@ -91,6 +97,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
   const [customerQuery, setCustomerQuery] = useState('');
 
   useEffect(() => {
+    void refreshPosState();
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
@@ -98,7 +105,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
   }, []);
 
   // Only active catalog products with at least one variant
-  const activeProducts = products.filter((p) => p.status === 'active' && p.variants.length > 0);
+  const activeProducts = catalogProducts.filter((p) => p.status === 'active' && p.variants.length > 0);
   const categories = ['All', 'Favorites', ...Array.from(new Set(activeProducts.map((p) => p.category)))];
 
   // Cart Totals — match per-item discount & taxRate semantics used by server checkout
@@ -239,81 +246,122 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
     setCheckoutError(null);
   };
 
-  // Add Custom Item to Cart
-  const handleAddCustomAmount = () => {
-    const amount = parseFloat(customAmountStr);
-    if (!Number.isFinite(amount) || amount <= 0) return;
-
-    const note = customItemNote.trim() || 'Miscellaneous Quick Item';
-    const customProduct: Product = {
-      id: `custom-${Date.now()}`,
-      name: note,
-      slug: `custom-${Date.now()}`,
-      brand: 'Generic',
-      category: 'Miscellaneous',
-      subcategory: 'General',
-      description: 'Quick custom amount item',
-      shortDescription: 'Custom sale',
-      unit: 'pcs',
-      taxRate: 10,
-      rating: 5,
-      reviewCount: 1,
-      tags: ['quick_sale'],
-      variants: [
-        {
-          id: `var-custom-${Date.now()}`,
-          name: 'Custom Amount',
-          sku: `CUSTOM-${Math.floor(Math.random() * 8999 + 1000)}`,
-          barcode: `SKU-CUSTOM-${Date.now()}`,
-          costPrice: Number((amount * 0.5).toFixed(2)),
-          retailPrice: Number(amount.toFixed(2)),
-          wholesalePrice: Number(amount.toFixed(2)),
-          memberPrice: Number(amount.toFixed(2)),
-          minSellingPrice: Number(amount.toFixed(2)),
-          stockByLocation: {},
-          lowStockThreshold: 10,
-          attributes: {},
-        },
-      ],
-      images: [],
-      status: 'active',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    addToPosCart(customProduct, customProduct.variants[0]);
-    setCheckoutError(null);
-    triggerScanToast(`Added custom item: ${note} (${formatCurrency(amount)})`);
-    setCustomAmountStr('');
-    setCustomItemNote('Miscellaneous Quick Item');
-  };
-
-  // Numpad button click handler
+  // Touch Numpad key handler (Cash Tender amount OR SKU/Barcode digits)
   const handleNumpadKey = (key: string) => {
     if (key === 'C') {
-      setCustomAmountStr('');
+      setKeypadValue('');
       return;
     }
     if (key === 'DEL') {
-      setCustomAmountStr((prev) => prev.slice(0, -1));
+      setKeypadValue((prev) => prev.slice(0, -1));
       return;
     }
+
+    if (keypadMode === 'sku') {
+      setKeypadValue((prev) => {
+        if (prev.length >= 24) return prev;
+        return prev + key;
+      });
+      return;
+    }
+
     if (key === '.') {
-      setCustomAmountStr((prev) => {
+      setKeypadValue((prev) => {
         if (prev.includes('.')) return prev;
         return prev === '' ? '0.' : `${prev}.`;
       });
       return;
     }
 
-    setCustomAmountStr((prev) => {
-      // Limit to 2 decimal places and reasonable length
+    setKeypadValue((prev) => {
       const dotIdx = prev.indexOf('.');
       if (dotIdx !== -1 && prev.length - dotIdx > 2) return prev;
       if (prev === '0' && key !== '.') return key;
       if (prev.length >= 9) return prev;
       return prev + key;
     });
+  };
+
+  // Manual SKU / Barcode Lookup via Keypad
+  const handleSkuKeypadLookup = async () => {
+    const query = keypadValue.trim();
+    if (!query || isLookingUpSku) return;
+
+    // 1. Check currently loaded catalog products first
+    for (const prod of activeProducts) {
+      for (const v of prod.variants) {
+        if (
+          v.sku.toUpperCase() === query.toUpperCase() ||
+          (v.barcode && v.barcode.toUpperCase() === query.toUpperCase()) ||
+          prod.id === query
+        ) {
+          addToPosCart(prod, v);
+          setCheckoutError(null);
+          triggerScanToast(`Added item: ${prod.name} (${v.name})`);
+          setKeypadValue('');
+          return;
+        }
+      }
+    }
+
+    // 2. Query server POS search endpoint for freshly added DB items
+    setIsLookingUpSku(true);
+    try {
+      const res = await fetch(`/api/pos/products/search?q=${encodeURIComponent(query)}`, {
+        headers: { Accept: 'application/json', ...authClient.getAuthHeaders() },
+        credentials: 'include',
+      });
+      const body = await res.json().catch(() => null);
+      const match = res.ok && Array.isArray(body?.products) ? body.products[0] : null;
+      if (match) {
+        const mappedProduct: Product = {
+          id: match.product_id,
+          name: match.product_name,
+          slug: match.product_id,
+          brand: 'Store Catalog',
+          category: 'General',
+          subcategory: 'General',
+          description: '',
+          shortDescription: match.product_name,
+          unit: 'pcs',
+          taxRate: Number(match.tax_rate || 0),
+          rating: 5,
+          reviewCount: 0,
+          tags: [],
+          variants: [
+            {
+              id: match.variant_id,
+              name: match.variant_name || 'Default',
+              sku: match.sku,
+              barcode: match.barcode || '',
+              costPrice: Number(match.cost_price || 0),
+              retailPrice: Number(match.retail_price || 0),
+              wholesalePrice: Number(match.retail_price || 0),
+              memberPrice: Number(match.retail_price || 0),
+              minSellingPrice: Number(match.retail_price || 0),
+              stockByLocation: {},
+              lowStockThreshold: 5,
+              attributes: {},
+            },
+          ],
+          images: [],
+          status: 'active',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        addToPosCart(mappedProduct, mappedProduct.variants[0]);
+        setCheckoutError(null);
+        triggerScanToast(`Added item: ${mappedProduct.name} (${match.sku})`);
+        setKeypadValue('');
+        void refreshPosState();
+        return;
+      }
+      triggerScanToast(`No catalog item matched "${query}"`, false);
+    } catch {
+      triggerScanToast(`Unable to look up "${query}"`, false);
+    } finally {
+      setIsLookingUpSku(false);
+    }
   };
 
   // Express One-Tap Checkout Execution (properly awaits authoritative checkout Promise)
@@ -351,6 +399,9 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
       setCompletedOrder(order);
       setLastTendered(tender);
       setLastChangeDue(authoritativeChange);
+      if (keypadMode === 'tender') {
+        setKeypadValue('');
+      }
     } catch (error: any) {
       const msg = error?.message || 'Unable to complete Express Checkout. Please verify register shift and stock.';
       setCheckoutError(msg);
@@ -372,9 +423,13 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
     onOpenReceipt(orderToPrint);
   };
 
-  const parsedCustomAmount = parseFloat(customAmountStr);
-  const isCustomAmountValid = Number.isFinite(parsedCustomAmount) && parsedCustomAmount > 0;
-  const isShiftOpen = posShift.status === 'Open';
+  const parsedTenderAmount = parseFloat(keypadValue);
+  const hasValidTenderInput = keypadMode === 'tender' && Number.isFinite(parsedTenderAmount) && parsedTenderAmount > 0;
+  const roundedDueTotal = Math.round(total * 100) / 100;
+  const tenderChangeDue = hasValidTenderInput ? Math.max(0, parsedTenderAmount - roundedDueTotal) : 0;
+  const tenderShortfall = hasValidTenderInput ? Math.max(0, roundedDueTotal - parsedTenderAmount) : roundedDueTotal;
+  const isTenderEnough = posCart.length > 0 && hasValidTenderInput && parsedTenderAmount + 0.001 >= roundedDueTotal;
+  const isShiftOpen = posShift.status === 'Open' && Boolean(posShift.id) && posShift.id !== 'shift-downtown-042';
 
   return (
     <div className="flex flex-col min-h-[calc(100dvh-10.5rem)] md:h-full bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 md:overflow-hidden font-sans rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg">
@@ -395,9 +450,9 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-400 font-medium truncate">
-              {currentLocation.name} · {posShift.cashierName} ·{' '}
+              {currentLocation.name} · {posShift.cashierName || 'Unassigned'} ·{' '}
               <span className={isShiftOpen ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
-                {posShift.status} Shift
+                {isShiftOpen ? 'Open' : 'Closed'} Shift
               </span>
             </p>
           </div>
@@ -630,9 +685,15 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 space-y-2.5">
                   <Package className="w-10 h-10 text-slate-300 dark:text-slate-600 stroke-1.5" />
                   <div>
-                    <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No matching products found</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Clear your search query or switch back to all categories.
+                    <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                      {serverPosProducts !== null && activeProducts.length === 0
+                        ? 'No POS products configured yet'
+                        : 'No matching products found'}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 max-w-xs">
+                      {serverPosProducts !== null && activeProducts.length === 0
+                        ? 'Add active POS products with stock in Product Workspace to ring them up here.'
+                        : 'Clear your search query or switch back to all categories.'}
                     </p>
                   </div>
                   {(searchTerm || selectedCategory !== 'All') && (
@@ -720,7 +781,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
               )}
             </div>
 
-            {/* CUSTOM AMOUNT KEYPAD (Tab on mobile, sub-view on md-lg tablet, docked side column on xl+ desktop) */}
+            {/* DUAL-MODE TOUCH KEYPAD: CASH TENDER CALCULATOR & SKU ENTRY */}
             <div
               className={`${
                 mobileTab === 'keypad'
@@ -728,67 +789,163 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                   : tabletLeftMode === 'keypad'
                   ? 'hidden md:block xl:block'
                   : 'hidden xl:block'
-              } xl:w-[264px] 2xl:w-[292px] shrink-0 xl:border-l border-slate-200 dark:border-slate-800 md:overflow-y-auto custom-scrollbar p-2.5 sm:p-3 xl:bg-slate-50/70 xl:dark:bg-slate-800/25 ${
+              } xl:w-[272px] 2xl:w-[296px] shrink-0 xl:border-l border-slate-200 dark:border-slate-800 md:overflow-y-auto custom-scrollbar p-2.5 sm:p-3 xl:bg-slate-50/70 xl:dark:bg-slate-800/25 ${
                 mobileTab !== 'cart' && posCart.length > 0 ? 'pb-24 md:pb-3' : ''
               }`}
             >
               <div className="bg-slate-50 dark:bg-slate-800/60 xl:bg-transparent xl:dark:bg-transparent border xl:border-0 border-slate-200 dark:border-slate-700 rounded-2xl p-3 xl:p-0 flex flex-col justify-between max-w-md mx-auto">
                 <div>
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center justify-between gap-2 mb-2">
                     <h4 className="text-xs font-black uppercase text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                       <Calculator className="w-4 h-4 text-amber-500 shrink-0" />
-                      <span>Custom Amount</span>
+                      <span>Register Keypad</span>
                     </h4>
-                    <span className="text-[10px] font-bold text-slate-400">Unlisted Item</span>
                   </div>
 
-                  {/* Display Field */}
-                  <div className="bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 rounded-xl p-2.5 mb-2.5">
-                    <label htmlFor="quick-sale-custom-note" className="text-[10px] text-slate-400 font-bold block uppercase">
-                      Line Note
-                    </label>
-                    <input
-                      id="quick-sale-custom-note"
-                      type="text"
-                      value={customItemNote}
-                      onChange={(e) => setCustomItemNote(e.target.value)}
-                      className="w-full min-h-[34px] bg-transparent text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none mb-1 border-b border-slate-200 dark:border-slate-800 pb-1"
-                    />
-                    <div className="flex items-end justify-between gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => handleNumpadKey('C')}
-                        disabled={!customAmountStr}
-                        className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold text-slate-500 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
-                      >
-                        Clear (C)
-                      </button>
-                      <div className="text-right">
-                        <span className="text-[10px] text-slate-400 block font-bold">Amount</span>
-                        <span className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 ui-number">
-                          {formatCurrency(isCustomAmountValid ? parsedCustomAmount : 0)}
-                        </span>
+                  {/* Mode Switcher: Cash Tender vs SKU / Barcode */}
+                  <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/80 dark:bg-slate-900 rounded-xl border border-slate-300/70 dark:border-slate-700 mb-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKeypadMode('tender');
+                        setKeypadValue('');
+                      }}
+                      className={`min-h-[36px] px-2 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                        keypadMode === 'tender'
+                          ? 'bg-amber-500 text-slate-950 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      Cash Tender
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKeypadMode('sku');
+                        setKeypadValue('');
+                      }}
+                      className={`min-h-[36px] px-2 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                        keypadMode === 'sku'
+                          ? 'bg-amber-500 text-slate-950 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      SKU / Barcode
+                    </button>
+                  </div>
+
+                  {keypadMode === 'tender' ? (
+                    <>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2 leading-snug">
+                        Enter cash received from the customer to calculate change and complete a Cash sale.
+                      </p>
+
+                      {/* Cash Tender Display */}
+                      <div className="bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 rounded-xl p-2.5 mb-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                          <span>Cart Total Due:</span>
+                          <span className="font-mono text-slate-900 dark:text-white ui-number">
+                            {formatCurrency(roundedDueTotal)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-end justify-between gap-2 pt-1 border-t border-slate-200 dark:border-slate-800">
+                          <button
+                            type="button"
+                            onClick={() => handleNumpadKey('C')}
+                            disabled={!keypadValue}
+                            className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold text-slate-500 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                          >
+                            Clear (C)
+                          </button>
+                          <div className="text-right">
+                            <span className="text-[10px] text-slate-400 block font-bold uppercase">Cash Received</span>
+                            <span className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 ui-number">
+                              {formatCurrency(hasValidTenderInput ? parsedTenderAmount : 0)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {posCart.length > 0 && hasValidTenderInput && (
+                          <div
+                            className={`flex items-center justify-between pt-1.5 border-t border-slate-200 dark:border-slate-800 text-xs font-black ui-number ${
+                              isTenderEnough
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            <span>{isTenderEnough ? 'Change Due:' : 'Shortfall:'}</span>
+                            <span className="font-mono">
+                              {formatCurrency(isTenderEnough ? tenderChangeDue : tenderShortfall)}
+                            </span>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  </div>
 
-                  {/* Preset Quick Buttons */}
-                  <div className="grid grid-cols-4 gap-1.5 mb-2.5">
-                    {['1.00', '5.00', '10.00', '20.00'].map((val) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => setCustomAmountStr(val)}
-                        className="min-h-[40px] py-1.5 px-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl font-bold text-[11px] cursor-pointer ui-number"
-                      >
-                        {formatCurrency(parseFloat(val))}
-                      </button>
-                    ))}
-                  </div>
+                      {/* Preset Cash Tender Bills */}
+                      <div className="grid grid-cols-4 gap-1.5 mb-2.5">
+                        <button
+                          type="button"
+                          disabled={posCart.length === 0}
+                          onClick={() => setKeypadValue(roundedDueTotal.toFixed(2))}
+                          className="min-h-[40px] py-1.5 px-1 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 rounded-xl font-bold text-[11px] cursor-pointer disabled:opacity-40"
+                        >
+                          Exact
+                        </button>
+                        {['10.00', '20.00', '50.00'].map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => setKeypadValue(val)}
+                            className="min-h-[40px] py-1.5 px-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl font-bold text-[11px] cursor-pointer ui-number"
+                          >
+                            {formatCurrency(parseFloat(val))}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2 leading-snug">
+                        Enter a product barcode or SKU without a hardware scanner to look up and add items to the cart.
+                      </p>
+
+                      {/* SKU Input Display */}
+                      <div className="bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 rounded-xl p-2.5 mb-2.5 space-y-1.5">
+                        <label htmlFor="quick-sale-sku-input" className="text-[10px] text-slate-400 font-bold block uppercase">
+                          SKU or Barcode
+                        </label>
+                        <input
+                          id="quick-sale-sku-input"
+                          type="text"
+                          value={keypadValue}
+                          onChange={(e) => setKeypadValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleSkuKeypadLookup();
+                            }
+                          }}
+                          placeholder="e.g. 890123456"
+                          className="w-full min-h-[36px] bg-transparent text-sm font-mono font-black text-slate-900 dark:text-white focus:outline-none border-b border-slate-200 dark:border-slate-800 pb-1"
+                        />
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleNumpadKey('C')}
+                            disabled={!keypadValue}
+                            className="min-h-[30px] px-2.5 rounded-lg text-[11px] font-bold text-slate-500 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                          >
+                            Clear (C)
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
 
                   {/* 3x4 Touch Numpad Grid */}
                   <div className="grid grid-cols-3 gap-1.5 font-mono">
-                    {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'DEL'].map((btn) => (
+                    {['1', '2', '3', '4', '5', '6', '7', '8', '9', keypadMode === 'tender' ? '.' : '-', '0', 'DEL'].map((btn) => (
                       <button
                         key={btn}
                         type="button"
@@ -801,16 +958,60 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                   </div>
                 </div>
 
-                {/* Add Custom Item Button */}
-                <button
-                  type="button"
-                  onClick={handleAddCustomAmount}
-                  disabled={!isCustomAmountValid}
-                  className="w-full min-h-[46px] mt-3 py-2.5 px-3 bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 dark:text-slate-950 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md disabled:opacity-40 transition-all cursor-pointer ui-number"
-                >
-                  <Plus className="w-4 h-4 shrink-0" />
-                  <span>Add Custom ({formatCurrency(isCustomAmountValid ? parsedCustomAmount : 0)})</span>
-                </button>
+                {keypadMode === 'tender' && !isShiftOpen && (
+                  <div className="mt-3 px-2.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-amber-800 dark:text-amber-300 font-semibold truncate">
+                      Shift closed. Open shift to sell.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onOpenShift}
+                      className="px-2 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-lg shrink-0 cursor-pointer"
+                    >
+                      Open Shift
+                    </button>
+                  </div>
+                )}
+
+                {keypadMode === 'tender' && checkoutError && (
+                  <div
+                    role="alert"
+                    className="mt-2.5 px-2.5 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-300 text-[11px] font-semibold break-words"
+                  >
+                    {checkoutError}
+                  </div>
+                )}
+
+                {/* Primary Keypad Action */}
+                {keypadMode === 'tender' ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleExpressCheckout('Cash', parsedTenderAmount)}
+                    disabled={!isShiftOpen || !isTenderEnough || isProcessingExpress}
+                    className="w-full min-h-[46px] mt-3 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md disabled:opacity-40 transition-all cursor-pointer ui-number"
+                  >
+                    <Banknote className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isProcessingExpress
+                        ? 'Processing...'
+                        : posCart.length === 0
+                        ? 'Add Items to Complete Sale'
+                        : isTenderEnough
+                        ? `Complete Cash Sale (Change ${formatCurrency(tenderChangeDue)})`
+                        : 'Enter Cash >= Total Due'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleSkuKeypadLookup()}
+                    disabled={!keypadValue.trim() || isLookingUpSku}
+                    className="w-full min-h-[46px] mt-3 py-2.5 px-3 bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 dark:text-slate-950 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md disabled:opacity-40 transition-all cursor-pointer"
+                  >
+                    <Search className="w-4 h-4 shrink-0" />
+                    <span>{isLookingUpSku ? 'Looking Up...' : 'Look Up & Add Item'}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1029,7 +1230,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
               <div className="grid grid-cols-2 xl:grid-cols-4 gap-1.5">
                 <button
                   type="button"
-                  disabled={posCart.length === 0 || isProcessingExpress}
+                  disabled={posCart.length === 0 || isProcessingExpress || !isShiftOpen}
                   onClick={() => handleExpressCheckout('Cash', total)}
                   className="min-h-[40px] py-1.5 px-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 rounded-xl text-xs font-black transition-all active:scale-95 disabled:opacity-40 cursor-pointer whitespace-nowrap"
                 >
@@ -1040,7 +1241,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                   <button
                     key={amt}
                     type="button"
-                    disabled={posCart.length === 0 || isProcessingExpress || total > amt}
+                    disabled={posCart.length === 0 || isProcessingExpress || !isShiftOpen || total > amt}
                     onClick={() => handleExpressCheckout('Cash', amt)}
                     className="min-h-[40px] py-1.5 px-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white rounded-xl text-xs font-black transition-all active:scale-95 disabled:opacity-30 cursor-pointer ui-number whitespace-nowrap"
                   >
@@ -1054,7 +1255,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
             <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
-                disabled={posCart.length === 0 || isProcessingExpress}
+                disabled={posCart.length === 0 || isProcessingExpress || !isShiftOpen}
                 onClick={() => handleExpressCheckout('Credit Card')}
                 className="min-h-[46px] py-2.5 px-2 bg-sky-600 hover:bg-sky-500 text-white rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
               >
@@ -1064,7 +1265,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
 
               <button
                 type="button"
-                disabled={posCart.length === 0 || isProcessingExpress}
+                disabled={posCart.length === 0 || isProcessingExpress || !isShiftOpen}
                 onClick={() => handleExpressCheckout('Mobile Money')}
                 className="min-h-[46px] py-2.5 px-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
               >
@@ -1074,7 +1275,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
 
               <button
                 type="button"
-                disabled={posCart.length === 0 || isProcessingExpress}
+                disabled={posCart.length === 0 || isProcessingExpress || !isShiftOpen}
                 onClick={() => handleExpressCheckout('Cash', total)}
                 className="min-h-[46px] py-2.5 px-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-2xl flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
               >

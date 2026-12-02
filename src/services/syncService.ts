@@ -168,6 +168,7 @@ class SyncService {
 
           const res = await fetch('/api/pos/checkout', {
             method: 'POST',
+            credentials: 'include',
             headers,
             body: JSON.stringify(tx.payload),
           });

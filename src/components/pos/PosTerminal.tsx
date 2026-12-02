@@ -46,12 +46,14 @@ import { CashMovementModal } from './CashMovementModal';
 import { QuickSaleView } from './QuickSaleView';
 import { BarcodeQrScannerModal } from './BarcodeQrScannerModal';
 import { syncService, NetworkState } from '../../services/syncService';
+import { authClient } from '../../services/authClient';
 import { Modal } from '../ui/Modal';
 import { usePosKeyboardShortcuts } from '../../hooks/usePosKeyboardShortcuts';
 
 export const PosTerminal: React.FC = () => {
   const {
     products,
+    serverPosProducts,
     posCart,
     addToPosCart,
     updatePosCartItemQty,
@@ -69,6 +71,7 @@ export const PosTerminal: React.FC = () => {
     removeHeldPosCart,
     processPosCheckout,
     posShift,
+    refreshPosState,
     currentLocation,
     currentLocationId,
     formatCurrency,
@@ -76,7 +79,10 @@ export const PosTerminal: React.FC = () => {
     orders,
   } = useCommerce();
 
-  // Mobile/Tablet Tab Switcher state ('catalog' vs 'cart')
+  const catalogProducts = serverPosProducts !== null ? serverPosProducts : products;
+  const isShiftOpen = posShift.status === 'Open' && Boolean(posShift.id) && posShift.id !== 'shift-downtown-042';
+
+  // Mobile (< md) 3-pane switcher ('catalog' vs 'cart')
   const [mobileTab, setMobileTab] = useState<'catalog' | 'cart'>('catalog');
   const [posMode, setPosMode] = useState<'standard' | 'quick_sale'>('standard');
 
@@ -129,14 +135,18 @@ export const PosTerminal: React.FC = () => {
 
   const categories = React.useMemo(() => {
     const dynamicCats = Array.from(
-      new Set(products.filter((p) => p.status === 'active' && p.category).map((p) => p.category))
+      new Set(catalogProducts.filter((p) => p.status === 'active' && p.category).map((p) => p.category))
     );
     return ['All', ...dynamicCats];
-  }, [products]);
+  }, [catalogProducts]);
 
   const [networkState, setNetworkState] = useState<NetworkState>('online');
   const [pendingCount, setPendingCount] = useState<number>(0);
   const [isMockOffline, setIsMockOffline] = useState<boolean>(syncService.isMockingOffline());
+
+  useEffect(() => {
+    void refreshPosState();
+  }, []);
 
   useEffect(() => {
     const unsubscribe = syncService.subscribe((state, count) => {
@@ -162,11 +172,17 @@ export const PosTerminal: React.FC = () => {
   const cartTotal = cartSubtotal + cartTax;
 
   // Filtered Products
-  const filteredProducts = products.filter((p) => {
+  const normalizedSearch = searchTerm.trim().toLowerCase();
+  const filteredProducts = catalogProducts.filter((p) => {
     const matchesCategory = selectedCategory === 'All' || p.category === selectedCategory;
     const matchesSearch =
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.variants.some((v) => v.sku.toLowerCase().includes(searchTerm.toLowerCase()) || v.barcode.includes(searchTerm));
+      !normalizedSearch ||
+      p.name.toLowerCase().includes(normalizedSearch) ||
+      p.variants.some(
+        (v) =>
+          v.sku.toLowerCase().includes(normalizedSearch) ||
+          (v.barcode && v.barcode.toLowerCase().includes(normalizedSearch))
+      );
     return matchesCategory && matchesSearch && p.status === 'active';
   });
 
@@ -189,7 +205,7 @@ export const PosTerminal: React.FC = () => {
     if (!trimmed) return;
 
     // 1. Product Barcode / SKU match
-    for (const prod of products) {
+    for (const prod of catalogProducts) {
       for (const variant of prod.variants) {
         if (
           (variant.barcode && variant.barcode.toUpperCase() === trimmed.toUpperCase()) ||
@@ -346,8 +362,11 @@ export const PosTerminal: React.FC = () => {
 
     try {
       const response = await fetch(`/api/pos/sales/${encodeURIComponent(orderNumber)}`, {
-        headers: { Accept: 'application/json' },
-        credentials: 'same-origin',
+        headers: {
+          Accept: 'application/json',
+          ...authClient.getAuthHeaders(),
+        },
+        credentials: 'include',
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.order) {
@@ -395,9 +414,10 @@ export const PosTerminal: React.FC = () => {
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
+          ...authClient.getAuthHeaders(),
           'Idempotency-Key': crypto.randomUUID(),
         },
-        credentials: 'same-origin',
+        credentials: 'include',
         body: JSON.stringify({
           orderId: foundReturnOrder.id,
           refundMethod: returnRefundMethod,
@@ -505,18 +525,18 @@ export const PosTerminal: React.FC = () => {
                 <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
                 <span
                   className={`text-[11px] font-bold whitespace-nowrap ${
-                    posShift.status === 'Open'
+                    isShiftOpen
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : 'text-rose-600 dark:text-rose-400'
                   }`}
                 >
-                  {posShift.status} Shift
+                  {isShiftOpen ? 'Open' : 'Closed'} Shift
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 <strong className="text-slate-700 dark:text-slate-200 font-semibold">{currentLocation.name}</strong>
                 <span aria-hidden="true" className="mx-1.5">·</span>
-                <span>Cashier: <strong className="text-slate-700 dark:text-slate-200 font-semibold">{posShift.cashierName}</strong></span>
+                <span>Cashier: <strong className="text-slate-700 dark:text-slate-200 font-semibold">{posShift.cashierName || 'Unassigned'}</strong></span>
               </p>
             </div>
           </div>
@@ -841,9 +861,15 @@ export const PosTerminal: React.FC = () => {
               <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 space-y-2.5">
                 <Package className="w-10 h-10 text-slate-300 dark:text-slate-600 stroke-1.5" />
                 <div>
-                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No matching products found</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Try clearing your search query or switching back to all categories.
+                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                    {serverPosProducts !== null && catalogProducts.length === 0
+                      ? 'No POS products configured yet'
+                      : 'No matching products found'}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 max-w-sm">
+                    {serverPosProducts !== null && catalogProducts.length === 0
+                      ? 'Add an active product with opening stock in Product Workspace to sell at this register.'
+                      : 'Try clearing your search query or switching back to all categories.'}
                   </p>
                 </div>
                 {(searchTerm || selectedCategory !== 'All') && (
@@ -1180,6 +1206,22 @@ export const PosTerminal: React.FC = () => {
 
           {/* Cart Footer Totals & Checkout Button */}
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3 shrink-0">
+            {!isShiftOpen && (
+              <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex items-center justify-between gap-2 text-xs">
+                <span className="text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-1.5 min-w-0">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Shift closed. Open shift to sell.</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowShiftModal(true)}
+                  className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-lg text-[11px] shrink-0 cursor-pointer"
+                >
+                  Open Shift
+                </button>
+              </div>
+            )}
+
             <div className="space-y-1 text-xs">
               <div className="flex justify-between text-slate-500 dark:text-slate-400">
                 <span>Subtotal:</span>
@@ -1225,7 +1267,7 @@ export const PosTerminal: React.FC = () => {
             <button
               type="button"
               id="btn-pos-checkout"
-              disabled={posCart.length === 0}
+              disabled={posCart.length === 0 || (!isShiftOpen && !isMockOffline && networkState !== 'offline')}
               onClick={openCheckout}
               className="w-full min-h-[48px] py-3.5 bg-gradient-to-r from-sky-600 to-indigo-600 hover:opacity-95 disabled:opacity-40 text-white rounded-2xl text-sm font-extrabold shadow-md shadow-sky-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer ui-number"
             >

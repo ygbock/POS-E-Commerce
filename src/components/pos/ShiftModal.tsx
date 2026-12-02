@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useCommerce } from '../../context/CommerceContext';
+import { authClient } from '../../services/authClient';
 import { modalManager } from '../../services/modalManager';
 import { PosShiftReconciliation, CashDenominations, PosShift } from '../../types';
 import { CashMovementModal } from './CashMovementModal';
@@ -31,21 +32,29 @@ interface ShiftModalProps {
 }
 
 export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
-  const { formatCurrency, currentLocation } = useCommerce();
+  const { formatCurrency, currentLocation, setCurrentLocationId, syncPosShift, refreshPosState } = useCommerce();
+  const authUser = authClient.getUser();
 
   type ServerShift = any;
+  type DbLocation = { id: string; code: string; name: string; type: string; is_pos_enabled?: boolean };
   const [posShift, setPosShift] = useState<ServerShift>({
     id: '', status: 'Closed', cashierName: '', openingCash: 0, closingCashCalculated: 0,
     closingCashActual: 0, cashDifference: 0, openedAt: new Date().toISOString(),
-    closedAt: null, transactionsCount: 0, totalCashSales: 0, totalCardSales: 0,
+    closedAt: null, transactionsCount: 0, totalSales: 0, totalCashSales: 0, totalCardSales: 0,
     totalMobileSales: 0, totalWalletSales: 0, totalRefunds: 0,
   });
   const [posShiftHistory, setPosShiftHistory] = useState<ServerShift[]>([]);
+  const [dbLocations, setDbLocations] = useState<DbLocation[]>([]);
+  const [selectedLocationId, setSelectedLocationId] = useState<string>(currentLocation?.id || '');
+  const [newLocationName, setNewLocationName] = useState<string>('Main Retail Store');
+  const [newLocationCode, setNewLocationCode] = useState<string>('STR-01');
   const [serverLoading, setServerLoading] = useState(false);
   const [serverError, setServerError] = useState('');
 
-  const [openingCashInput, setOpeningCashInput] = useState<string>('');
-  const [cashierNameInput, setCashierNameInput] = useState<string>(posShift.cashierName || 'Elena Rostova');
+  const [openingCashInput, setOpeningCashInput] = useState<string>('100.00');
+  const [cashierNameInput, setCashierNameInput] = useState<string>(
+    posShift.cashierName || authUser?.name || authUser?.email || 'Cashier'
+  );
 
   // Modal sub-states
   const [showCashMovementModal, setShowCashMovementModal] = useState<boolean>(false);
@@ -107,46 +116,132 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
     };
   }, [isOpen, onClose]);
 
+  const mapServerShift = (s: any) => ({
+    id: s.id,
+    terminalId: s.terminal_id || 'Terminal 01',
+    status: s.status === 'OPEN' ? 'Open' : 'Closed',
+    cashierName: s.cashier_name || 'Cashier',
+    openingCash: Number(s.opening_cash || 0),
+    closingCashCalculated: Number(s.expected_cash || 0),
+    closingCashActual: s.counted_cash == null ? 0 : Number(s.counted_cash),
+    cashDifference: s.variance == null ? 0 : Number(s.variance),
+    openedAt: s.opened_at,
+    closedAt: s.closed_at || null,
+    transactionsCount: Number(s.summary?.transactions_count || 0),
+    totalSales: Number(s.summary?.total_sales || 0),
+    totalCashSales: Number(s.summary?.total_cash_sales || 0),
+    totalCardSales: Number(s.summary?.total_card_sales || 0),
+    totalMobileSales: Number(s.summary?.total_mobile_sales || 0),
+    totalWalletSales: Number(s.summary?.total_wallet_sales || 0),
+    totalRefunds: Number(s.summary?.total_refunds || 0),
+    cashInTotal: Number(s.summary?.cash_in_total || 0),
+    cashOutTotal: Number(s.summary?.cash_out_total || 0),
+  });
+
+  const buildEmptyClosedShift = () => ({
+    id: '',
+    terminalId: 'Terminal 01',
+    status: 'Closed',
+    cashierName: authUser?.name || authUser?.email || '',
+    openingCash: 0,
+    closingCashCalculated: 0,
+    closingCashActual: 0,
+    cashDifference: 0,
+    openedAt: new Date().toISOString(),
+    closedAt: null,
+    transactionsCount: 0,
+    totalSales: 0,
+    totalCashSales: 0,
+    totalCardSales: 0,
+    totalMobileSales: 0,
+    totalWalletSales: 0,
+    totalRefunds: 0,
+    cashInTotal: 0,
+    cashOutTotal: 0,
+  });
+
+  const loadSessionsForLocation = async (locId: string) => {
+    const response = await fetch(`/api/pos/sessions?locationId=${encodeURIComponent(locId)}&limit=50`, {
+      headers: { Accept: 'application/json', ...authClient.getAuthHeaders() },
+      credentials: 'include',
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(body?.error?.message || 'Unable to load POS sessions.');
+    return Array.isArray(body?.sessions) ? body.sessions : [];
+  };
+
   useEffect(() => {
-    if (!isOpen || !currentLocation?.id) return;
+    if (!isOpen) return;
     let cancelled = false;
     setServerLoading(true);
     setServerError('');
-    void fetch(`/api/pos/sessions?locationId=${encodeURIComponent(currentLocation.id)}&limit=50`, {
-      headers: { Accept: 'application/json' }, credentials: 'same-origin',
-    }).then(async (response) => {
-      const body = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(body?.error?.message || 'Unable to load POS sessions.');
-      return Array.isArray(body?.sessions) ? body.sessions : [];
-    }).then((sessions) => {
-      if (cancelled) return;
-      const mapShift = (s: any) => ({
-        id: s.id, status: s.status === 'OPEN' ? 'Open' : 'Closed', cashierName: s.cashier_name || 'Cashier',
-        openingCash: Number(s.opening_cash || 0), closingCashCalculated: Number(s.expected_cash || 0),
-        closingCashActual: s.counted_cash == null ? 0 : Number(s.counted_cash), cashDifference: s.variance == null ? 0 : Number(s.variance),
-        openedAt: s.opened_at, closedAt: s.closed_at || null,
-        transactionsCount: Number(s.summary?.transactions_count || 0),
-        totalSales: Number(s.summary?.total_sales || 0),
-        totalCashSales: Number(s.summary?.total_cash_sales || 0),
-        totalCardSales: Number(s.summary?.total_card_sales || 0),
-        totalMobileSales: Number(s.summary?.total_mobile_sales || 0),
-        totalWalletSales: Number(s.summary?.total_wallet_sales || 0),
-        totalRefunds: Number(s.summary?.total_refunds || 0),
-        cashInTotal: Number(s.summary?.cash_in_total || 0),
-        cashOutTotal: Number(s.summary?.cash_out_total || 0),
-      });
-      const mapped = sessions.map(mapShift);
-      setPosShift(mapped.find((s: any) => s.status === 'Open') || mapped[0] || {
-        id: '', status: 'Closed', cashierName: '', openingCash: 0, closingCashCalculated: 0,
-        closingCashActual: 0, cashDifference: 0, openedAt: new Date().toISOString(), closedAt: null,
-        transactionsCount: 0, totalSales: 0, totalCashSales: 0, totalCardSales: 0, totalMobileSales: 0, totalWalletSales: 0, totalRefunds: 0, cashInTotal: 0, cashOutTotal: 0,
-      });
-      setPosShiftHistory(mapped.filter((s: any) => s.status === 'Closed'));
-    }).catch((error) => {
-      if (!cancelled) setServerError(error instanceof Error ? error.message : 'Unable to load POS sessions.');
-    }).finally(() => { if (!cancelled) setServerLoading(false); });
-    return () => { cancelled = true; };
-  }, [isOpen, currentLocation?.id]);
+
+    void (async () => {
+      try {
+        const headers = { Accept: 'application/json', ...authClient.getAuthHeaders() };
+        let loadedLocations: DbLocation[] = [];
+        let canQueryLocations = true;
+
+        const locRes = await fetch('/api/locations', { headers, credentials: 'include' });
+        if (locRes.ok) {
+          const locBody = await locRes.json().catch(() => null);
+          loadedLocations = Array.isArray(locBody?.data) ? locBody.data : [];
+        } else if (locRes.status === 403) {
+          canQueryLocations = false;
+        } else {
+          const locBody = await locRes.json().catch(() => null);
+          throw new Error(locBody?.error?.message || 'Unable to load store locations.');
+        }
+
+        if (cancelled) return;
+        setDbLocations(loadedLocations);
+
+        if (canQueryLocations && loadedLocations.length === 0) {
+          const closed = buildEmptyClosedShift();
+          setSelectedLocationId('');
+          setPosShift(closed);
+          syncPosShift(closed as PosShift);
+          setPosShiftHistory([]);
+          setActiveTab('open');
+          return;
+        }
+
+        const preferredLocId =
+          loadedLocations.find((l) => l.id === currentLocation?.id)?.id ||
+          loadedLocations.find((l) => l.is_pos_enabled !== false)?.id ||
+          loadedLocations[0]?.id ||
+          currentLocation?.id ||
+          '';
+
+        setSelectedLocationId(preferredLocId);
+        if (preferredLocId && preferredLocId !== currentLocation?.id) {
+          setCurrentLocationId(preferredLocId);
+        }
+
+        const sessions = await loadSessionsForLocation(preferredLocId);
+        if (cancelled) return;
+
+        const mapped = sessions.map(mapServerShift);
+        const activeShift = mapped.find((s: any) => s.status === 'Open') || mapped[0] || buildEmptyClosedShift();
+        setPosShift(activeShift);
+        syncPosShift(activeShift as PosShift);
+        setPosShiftHistory(mapped.filter((s: any) => s.status === 'Closed'));
+        if (activeShift.status !== 'Open') {
+          setActiveTab('open');
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setServerError(error instanceof Error ? error.message : 'Unable to load POS sessions.');
+        }
+      } finally {
+        if (!cancelled) setServerLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -155,21 +250,106 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
     setDenominations((prev) => ({ ...prev, [field]: val }));
   };
 
+  const handleLocationSelectionChange = async (newLocId: string) => {
+    setSelectedLocationId(newLocId);
+    setCurrentLocationId(newLocId);
+    setServerError('');
+    setServerLoading(true);
+    try {
+      const sessions = await loadSessionsForLocation(newLocId);
+      const mapped = sessions.map(mapServerShift);
+      const activeShift = mapped.find((s: any) => s.status === 'Open') || mapped[0] || buildEmptyClosedShift();
+      setPosShift(activeShift);
+      syncPosShift(activeShift as PosShift);
+      setPosShiftHistory(mapped.filter((s: any) => s.status === 'Closed'));
+      setActiveTab(activeShift.status === 'Open' ? 'status' : 'open');
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'Unable to switch location sessions.');
+    } finally {
+      setServerLoading(false);
+    }
+  };
+
   const handleOpenShift = async (e: React.FormEvent) => {
     e.preventDefault();
     setServerError('');
-    const cash = parseFloat(openingCashInput) || 0;
+    setServerLoading(true);
+    const cash = Math.max(0, parseFloat(openingCashInput) || 0);
+    const headers = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...authClient.getAuthHeaders(),
+    };
+
     try {
+      let targetLocationId = selectedLocationId;
+
+      if (dbLocations.length === 0) {
+        const trimmedName = newLocationName.trim();
+        const trimmedCode = newLocationCode.trim().toUpperCase();
+        if (!trimmedName || !trimmedCode) {
+          throw new Error('Please enter both a Store Location Name and Location Code.');
+        }
+
+        const locRes = await fetch('/api/locations', {
+          method: 'POST',
+          headers,
+          credentials: 'include',
+          body: JSON.stringify({
+            code: trimmedCode,
+            name: trimmedName,
+            type: 'Retail Store',
+            is_pos_enabled: true,
+            is_active: true,
+            is_primary: true,
+          }),
+        });
+        const locBody = await locRes.json().catch(() => null);
+        if (!locRes.ok || !locBody?.data?.id) {
+          throw new Error(locBody?.error?.message || 'Unable to create store location.');
+        }
+        targetLocationId = locBody.data.id;
+        setDbLocations([locBody.data]);
+        setSelectedLocationId(targetLocationId);
+        setCurrentLocationId(targetLocationId);
+      }
+
+      if (!targetLocationId) {
+        throw new Error('Please select a valid store location before opening a POS shift.');
+      }
+
       const response = await fetch('/api/pos/sessions', {
-        method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify({ locationId: currentLocation.id, terminalId: 'Terminal 01', openingCash: cash }),
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({
+          locationId: targetLocationId,
+          terminalId: 'Terminal 01',
+          openingCash: cash.toFixed(2),
+        }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error?.message || 'Unable to open POS shift.');
       const s = body?.session;
-      setPosShift({ ...posShift, id: s.id, status: 'Open', cashierName: s.cashier_name, openingCash: Number(s.opening_cash), closingCashCalculated: Number(s.expected_cash), openedAt: s.opened_at });
+      const openedShift: PosShift = {
+        ...posShift,
+        id: s.id,
+        terminalId: s.terminal_id || 'Terminal 01',
+        status: 'Open',
+        cashierName: s.cashier_name || cashierNameInput.trim() || 'Cashier',
+        openingCash: Number(s.opening_cash),
+        closingCashCalculated: Number(s.expected_cash),
+        openedAt: s.opened_at,
+      };
+      setPosShift(openedShift);
+      syncPosShift(openedShift);
+      await refreshPosState(targetLocationId);
       onClose();
-    } catch (error) { setServerError(error instanceof Error ? error.message : 'Unable to open POS shift.'); }
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'Unable to open POS shift.');
+    } finally {
+      setServerLoading(false);
+    }
   };
 
   const expectedCash = posShift.closingCashCalculated;
@@ -214,19 +394,40 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
     e.preventDefault();
     if (!posShift.id) return;
     setServerError('');
+    setServerLoading(true);
     try {
       const response = await fetch(`/api/pos/sessions/${encodeURIComponent(posShift.id)}/close`, {
-        method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
-        credentials: 'same-origin', body: JSON.stringify({ countedCash: activePrimaryCash }),
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          ...authClient.getAuthHeaders(),
+          'Idempotency-Key': crypto.randomUUID(),
+        },
+        credentials: 'include',
+        body: JSON.stringify({ countedCash: activePrimaryCash.toFixed(2) }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error?.message || 'Unable to close POS shift.');
       const s = body?.session;
-      const closed = { ...posShift, status: 'Closed', closingCashCalculated: Number(s.expected_cash), closingCashActual: Number(s.counted_cash), cashDifference: Number(s.variance), closedAt: s.closed_at };
+      const closed = {
+        ...posShift,
+        status: 'Closed',
+        closingCashCalculated: Number(s.expected_cash),
+        closingCashActual: Number(s.counted_cash),
+        cashDifference: Number(s.variance),
+        closedAt: s.closed_at,
+      };
       setPosShift(closed);
+      syncPosShift(closed as PosShift);
       setPosShiftHistory((history) => [closed, ...history.filter((item: any) => item.id !== closed.id)]);
+      await refreshPosState(selectedLocationId || currentLocation.id);
       onClose();
-    } catch (error) { setServerError(error instanceof Error ? error.message : 'Unable to close POS shift.'); }
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'Unable to close POS shift.');
+    } finally {
+      setServerLoading(false);
+    }
   };
 
   return (
@@ -321,6 +522,22 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
 
         {/* Modal Scrollable Content */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+          {serverError && (
+            <div
+              role="alert"
+              className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 rounded-xl text-xs font-semibold flex items-start gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <span className="break-words min-w-0 flex-1">{serverError}</span>
+            </div>
+          )}
+
+          {serverLoading && (
+            <div className="p-3 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold">
+              Syncing register state with POS server...
+            </div>
+          )}
+
           {/* TAB 1: STATUS SUMMARY */}
           {activeTab === 'status' && (
             <div className="space-y-4">
@@ -335,17 +552,17 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                           : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
                       }`}
                     >
-                      <span className={`w-2 h-2 rounded-full ${posShift.status === 'Open' ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`}></span>
+                      <span className={`w-2 h-2 rounded-full ${posShift.status === 'Open' ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
                       {posShift.status} Shift
                     </span>
                     <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Cashier: <strong>{posShift.cashierName}</strong>
+                      Cashier: <strong>{posShift.cashierName || 'Unassigned'}</strong>
                     </span>
                   </div>
                 </div>
                 <div className="sm:text-right text-[11px] text-slate-500 dark:text-slate-400">
                   <p>Started: {new Date(posShift.openedAt).toLocaleTimeString()}</p>
-                  <p className="font-mono text-[10px] mt-0.5 truncate">ID: {posShift.id}</p>
+                  <p className="font-mono text-[10px] mt-0.5 truncate">ID: {posShift.id || 'None'}</p>
                 </div>
               </div>
 
@@ -953,8 +1170,58 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
           {activeTab === 'open' && (
             <form onSubmit={handleOpenShift} className="space-y-4 text-xs">
               <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 rounded-xl text-blue-900 dark:text-blue-300">
-                Opening a new shift assigns register transactions to the specified cashier and establishes the starting cash float.
+                Opening a shift creates an authoritative POS session on the server and sets your starting cash drawer float.
               </div>
+
+              {dbLocations.length > 0 ? (
+                <div className="space-y-1">
+                  <label className="block text-slate-700 dark:text-slate-300 font-semibold">Store / Register Location:</label>
+                  <select
+                    value={selectedLocationId}
+                    onChange={(e) => void handleLocationSelectionChange(e.target.value)}
+                    className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl py-2 px-3 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:border-blue-500"
+                  >
+                    {dbLocations.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.name} ({loc.code}) · {loc.type}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="p-3.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl space-y-3">
+                  <div>
+                    <p className="font-bold text-amber-900 dark:text-amber-200">Store Location Setup Required</p>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
+                      No retail branch exists for your organization yet. Create your first store location below to open your register.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="sm:col-span-2 space-y-1">
+                      <label className="block text-slate-700 dark:text-slate-300 font-semibold">Store Location Name:</label>
+                      <input
+                        type="text"
+                        required
+                        value={newLocationName}
+                        onChange={(e) => setNewLocationName(e.target.value)}
+                        placeholder="Main Retail Store"
+                        className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl py-2 px-3 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-slate-700 dark:text-slate-300 font-semibold">Branch Code:</label>
+                      <input
+                        type="text"
+                        required
+                        value={newLocationCode}
+                        onChange={(e) => setNewLocationCode(e.target.value.toUpperCase())}
+                        placeholder="STR-01"
+                        className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl py-2 px-3 text-slate-900 dark:text-white text-xs font-mono uppercase focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-1">
                 <label className="block text-slate-700 dark:text-slate-300 font-semibold">Cashier Name:</label>
@@ -974,6 +1241,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                   <input
                     type="number"
                     step="0.01"
+                    min="0"
                     required
                     value={openingCashInput}
                     onChange={(e) => setOpeningCashInput(e.target.value)}
@@ -984,10 +1252,11 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                disabled={serverLoading}
+                className="w-full min-h-[44px] py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Unlock className="w-4 h-4" />
-                <span>Open Shift & Activate Scanner Terminal</span>
+                <span>{dbLocations.length === 0 ? 'Create Store Location & Open Shift' : 'Open Shift & Activate Scanner Terminal'}</span>
               </button>
             </form>
           )}

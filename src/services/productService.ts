@@ -103,7 +103,10 @@ class ProductService {
     if (params?.page) query.append('page', params.page.toString());
     if (params?.limit) query.append('limit', params.limit.toString());
 
-    const res = await fetch(`${this.baseUrl}/products?${query.toString()}`);
+    const res = await fetch(`${this.baseUrl}/products?${query.toString()}`, {
+      headers: authClient.getAuthHeaders(),
+      credentials: 'include',
+    });
     if (!res.ok) {
       throw new Error(`Failed to fetch products: ${res.statusText}`);
     }

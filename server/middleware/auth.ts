@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { UserRole, hasPermission, isPlatformRole, AuthIdentityType, getIdentityTypeForRole } from '../auth/roles';
+import { UserRole, hasPermission, isPlatformRole, AuthIdentityType, getIdentityTypeForRole, getPermissionsForRole } from '../auth/roles';
 import { AuthService } from '../services/authService';
 import { TokenClaims } from '../auth/token';
 import { ACCESS_COOKIE } from '../auth/session';
@@ -68,12 +68,17 @@ export function createAuthenticateMiddleware(authService?: AuthService) {
         organizationActive = await service.isOrganizationActive(claims.orgId);
       }
 
+      const resolvedPermissions =
+        claims.role === 'business_owner' && Array.isArray(claims.permissions) && claims.permissions.includes('business.manage')
+          ? Array.from(new Set([...claims.permissions, ...getPermissionsForRole('business_owner')]))
+          : claims.permissions;
+
       req.auth = {
         userId: claims.sub,
         organizationId: claims.orgId,
         role: claims.role,
         identityType: getIdentityTypeForRole(claims.role),
-        permissions: claims.permissions,
+        permissions: resolvedPermissions,
         locationId: claims.locId,
         email: claims.email,
         jti: claims.jti,

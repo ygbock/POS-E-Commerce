@@ -89,6 +89,10 @@ async function main() {
   expectIncludes(quickSale, 'setCheckoutError', 'QuickSaleView must catch and display checkout errors inline.');
   expectIncludes(quickSale, 'setVariantPickerProduct', 'QuickSaleView must support choosing variants on multi-variant products.');
   expectIncludes(quickSale, '(item.taxRate ?? 10) / 100', 'QuickSaleView must calculate per-item tax instead of hardcoded 10%.');
+  expectIncludes(quickSale, 'setKeypadMode', 'QuickSaleView keypad must support switching between Cash Tender and SKU / Barcode lookup.');
+  expectIncludes(quickSale, 'Cash Tender', 'QuickSaleView keypad must include Cash Tender mode for cash received & change calculation.');
+  expectIncludes(quickSale, 'SKU / Barcode', 'QuickSaleView keypad must include SKU / Barcode manual entry mode.');
+  expectNotIncludes(quickSale, 'var-custom-', 'QuickSaleView must not fabricate invalid client-only variant IDs.');
 
   console.log('  [PASS] StockManagement, BatchLotManagement, ProductManagement, ExecutiveDashboard, AdvancedAnalyticsView, PosTerminal, QuickSaleView, Header, and AdminMobileBottomNav passed responsive verification.\n');
 }

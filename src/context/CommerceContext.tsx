@@ -72,9 +72,11 @@ interface CommerceContextType {
   setCurrentLocationId: (id: BranchLocationId) => void;
   currentLocation: BranchLocation;
   locations: BranchLocation[];
+  hasServerLocations: boolean;
 
   // Products & Master Catalog
   products: Product[];
+  serverPosProducts: Product[] | null;
   addProduct: (product: Product) => void;
   updateProduct: (product: Product) => void;
   deleteProduct: (productId: string) => void;
@@ -166,6 +168,8 @@ interface CommerceContextType {
   processPosCheckout: (payments: PaymentRecord[], discountCode?: string) => Promise<Order>;
   processPosReturn: (orderId: string, returnItems: { variantId: string; quantity: number; reason: string; restock: boolean }[], refundAmount: number) => void;
   openPosShift: (openingCash: number, cashierName: string) => void;
+  syncPosShift: (shift: PosShift) => void;
+  refreshPosState: (overrideLocationId?: string) => Promise<void>;
   addPosCashMovement: (type: 'Cash In' | 'Cash Out', amount: number, reason: string, approvedBy?: string) => void;
   closePosShift: (
     actualCash: number,
@@ -296,7 +300,7 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return loadStored('role', 'Super Admin');
   });
 
-  const applyAuthenticatedUser = (user: { role: string } | null) => {
+  const applyAuthenticatedUser = (user: { role: string; name?: string; email?: string; organizationId?: string; identityType?: string } | null) => {
     if (!user?.role) return;
     const resolvedRole = roleFromServer(user.role);
     setCurrentRoleState(resolvedRole);
@@ -305,6 +309,7 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       // ignore
     }
+    void refreshPosState();
   };
 
   const setCurrentRole = (role: Role) => {
@@ -494,13 +499,34 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [theme]);
 
-  const [locations] = useState<BranchLocation[]>(INITIAL_LOCATIONS);
+  const createClosedPosShift = (cashierName = ''): PosShift => ({
+    id: '',
+    terminalId: 'Terminal 01',
+    cashierName,
+    openedAt: new Date().toISOString(),
+    openingCash: 0,
+    closingCashCalculated: 0,
+    totalSales: 0,
+    totalCashSales: 0,
+    totalCardSales: 0,
+    totalMobileSales: 0,
+    totalWalletSales: 0,
+    totalRefunds: 0,
+    cashInTotal: 0,
+    cashOutTotal: 0,
+    transactionsCount: 0,
+    status: 'Closed',
+  });
+
+  const [locations, setLocations] = useState<BranchLocation[]>(INITIAL_LOCATIONS);
+  const [hasServerLocations, setHasServerLocations] = useState<boolean>(false);
   const [categories, setCategories] = useState<Category[]>(() => loadStored('categories', INITIAL_CATEGORIES));
   const [brands, setBrands] = useState<Brand[]>(() => loadStored('brands', INITIAL_BRANDS));
   const [unitsOfMeasurement, setUnitsOfMeasurement] = useState<UnitOfMeasurement[]>(() => loadStored('units', INITIAL_UNITS));
   const [serialNumbers, setSerialNumbers] = useState<SerialNumberRecord[]>(() => loadStored('serials', INITIAL_SERIAL_NUMBERS));
   const [batchLots, setBatchLots] = useState<BatchLotRecord[]>(() => loadStored('batches', INITIAL_BATCH_LOTS));
   const [products, setProducts] = useState<Product[]>(() => loadStored('products', INITIAL_PRODUCTS));
+  const [serverPosProducts, setServerPosProducts] = useState<Product[] | null>(null);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>(() => loadStored('stockMovements', INITIAL_STOCK_MOVEMENTS));
   const [transfers, setTransfers] = useState<StockTransfer[]>(() => loadStored('transfers', INITIAL_TRANSFERS));
   const [adjustments, setAdjustments] = useState<StockAdjustment[]>(() => loadStored('adjustments', []));
@@ -508,7 +534,14 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(() => loadStored('purchaseOrders', INITIAL_PURCHASE_ORDERS));
   const [orders, setOrders] = useState<Order[]>(() => loadStored('orders', INITIAL_ORDERS));
   const [customers, setCustomers] = useState<Customer[]>(() => loadStored('customers', INITIAL_CUSTOMERS));
-  const [posShift, setPosShift] = useState<PosShift>(() => loadStored('posShift', INITIAL_POS_SHIFT));
+  const [posShift, setPosShift] = useState<PosShift>(() => {
+    const stored = loadStored<PosShift>('posShift', INITIAL_POS_SHIFT);
+    const user = authClient.getUser();
+    if (user && stored?.id === 'shift-downtown-042') {
+      return createClosedPosShift(user.name || user.email || '');
+    }
+    return stored;
+  });
   const [posShiftHistory, setPosShiftHistory] = useState<PosShift[]>(() => loadStored('posShiftHistory', INITIAL_POS_SHIFT_HISTORY));
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>(() => loadStored('heldCarts', []));
   const [warehouseBins, setWarehouseBins] = useState<WarehouseBin[]>(() => loadStored('warehouseBins', INITIAL_WAREHOUSE_BINS));
@@ -671,13 +704,23 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // Master Catalog CRUD & Generators
   const addProduct = (newProd: Product) => {
     setProducts((prev) => [newProd, ...prev]);
+    setServerPosProducts((prev) => (prev === null ? null : newProd.channels?.pos !== false ? [newProd, ...prev] : prev));
     logAuditAction(`Created new product ${newProd.name}`, 'Products', newProd.id, undefined, `${newProd.variants.length} variants`);
     addNotification('Product Created', `Added ${newProd.name} to master catalog.`, 'info', 'products');
+    void refreshPosState();
   };
 
   const updateProduct = (updated: Product) => {
     const old = products.find((p) => p.id === updated.id);
     setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    setServerPosProducts((prev) => {
+      if (prev === null) return null;
+      if (updated.status !== 'active' || updated.channels?.pos === false) {
+        return prev.filter((p) => p.id !== updated.id);
+      }
+      const exists = prev.some((p) => p.id === updated.id);
+      return exists ? prev.map((p) => (p.id === updated.id ? updated : p)) : [updated, ...prev];
+    });
     logAuditAction(
       `Updated product ${updated.name}`,
       'Products',
@@ -1506,10 +1549,10 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       cartItems: posCart.map((item) => ({
         variant_id: item.variantId,
         quantity: item.quantity.toString(),
-        discount_percentage: (item.discountPercentage || 0).toString(),
+        discount_percentage: (item.discountPercentage || 0).toFixed(2),
       })),
       paymentMethod: payments[0]?.method || 'Cash',
-      amountPaid: payments.reduce((sum, p) => sum + p.amount, 0).toString(),
+      amountPaid: payments.reduce((sum, p) => sum + Number(p.amount || 0), 0).toFixed(2),
       notes: `POS checkout by ${posShift.cashierName}`,
     };
 
@@ -1644,9 +1687,14 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     // ONLINE MODE: Fetch from server
+    if (!posShift.id || posShift.status !== 'Open' || posShift.id === 'shift-downtown-042') {
+      throw new Error('No active POS shift is open on the server. Click Shift -> Open New Shift before checking out.');
+    }
+
     try {
       const response = await fetch('/api/pos/checkout', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           ...authClient.getAuthHeaders(),
@@ -1657,7 +1705,11 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => null);
-        const safeErrMsg = errorData?.error?.message || `HTTP_ERROR_${response.status}`;
+        const errorCode = errorData?.error?.code;
+        if (errorCode === 'SESSION_NOT_FOUND' || errorCode === 'SESSION_CLOSED') {
+          setPosShift(createClosedPosShift(authUser.name || authUser.email || ''));
+        }
+        const safeErrMsg = errorData?.error?.message || errorData?.message || `HTTP_ERROR_${response.status}`;
         throw new Error(safeErrMsg);
       }
 
@@ -1706,6 +1758,25 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
 
       setProducts(updatedProducts);
+      setServerPosProducts((prev) =>
+        prev === null
+          ? null
+          : prev.map((prod) => ({
+              ...prod,
+              variants: prod.variants.map((v) => {
+                const cartItem = posCart.find((ci) => ci.variantId === v.id);
+                if (!cartItem) return v;
+                const prevQty = v.stockByLocation?.[currentLocationId] || 0;
+                return {
+                  ...v,
+                  stockByLocation: {
+                    ...v.stockByLocation,
+                    [currentLocationId]: Math.max(0, prevQty - cartItem.quantity),
+                  },
+                };
+              }),
+            }))
+      );
       setStockMovements((prev) => [...movementsToAdd, ...prev]);
       setOrders((prev) => [finalOrder, ...prev]);
 
@@ -1986,6 +2057,127 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
     setPosShift(newShift);
     logAuditAction(`Opened POS Shift with ${formatCurrency(openingCash)}`, 'POS', newShift.id);
+  };
+
+  const syncPosShift = (shift: PosShift) => {
+    setPosShift(shift);
+  };
+
+  const mapServerShiftToPosShift = (s: any): PosShift => ({
+    id: s.id || '',
+    terminalId: s.terminal_id || 'Terminal 01',
+    status: s.status === 'OPEN' ? 'Open' : 'Closed',
+    cashierName: s.cashier_name || 'Cashier',
+    openingCash: Number(s.opening_cash || 0),
+    closingCashCalculated: Number(s.expected_cash || 0),
+    closingCashActual: s.counted_cash == null ? 0 : Number(s.counted_cash),
+    cashDifference: s.variance == null ? 0 : Number(s.variance),
+    openedAt: s.opened_at || new Date().toISOString(),
+    closedAt: s.closed_at || undefined,
+    transactionsCount: Number(s.summary?.transactions_count || 0),
+    totalSales: Number(s.summary?.total_sales || 0),
+    totalCashSales: Number(s.summary?.total_cash_sales || 0),
+    totalCardSales: Number(s.summary?.total_card_sales || 0),
+    totalMobileSales: Number(s.summary?.total_mobile_sales || 0),
+    totalWalletSales: Number(s.summary?.total_wallet_sales || 0),
+    totalRefunds: Number(s.summary?.total_refunds || 0),
+    cashInTotal: Number(s.summary?.cash_in_total || 0),
+    cashOutTotal: Number(s.summary?.cash_out_total || 0),
+  });
+
+  const refreshPosState = async (overrideLocationId?: string): Promise<void> => {
+    const authUser = authClient.getUser();
+    if (
+      !authUser ||
+      authUser.identityType === 'customer' ||
+      authUser.identityType === 'platform' ||
+      authUser.role === 'customer' ||
+      authUser.role === 'viewer'
+    ) {
+      return;
+    }
+
+    const headers = { Accept: 'application/json', ...authClient.getAuthHeaders() };
+    let effectiveLocationId = overrideLocationId || currentLocationId;
+    let resolvedFromServerLocations = false;
+
+    try {
+      const locRes = await fetch('/api/locations', { headers, credentials: 'include' });
+      if (locRes.ok) {
+        const locData = await locRes.json().catch(() => null);
+        const rows = Array.isArray(locData?.data) ? locData.data : [];
+        if (rows.length > 0) {
+          const mappedLocations: BranchLocation[] = rows.map((row: any) => ({
+            id: row.id,
+            name: row.name || row.code || 'Main Store',
+            type: (row.type as BranchLocation['type']) || 'Retail Store',
+            address: row.address || '',
+            phone: row.phone || '',
+            manager: row.manager_name || 'Store Manager',
+            isPosEnabled: row.is_pos_enabled !== false,
+          }));
+          setLocations(mappedLocations);
+          setHasServerLocations(true);
+          resolvedFromServerLocations = true;
+
+          const preferred =
+            (overrideLocationId && mappedLocations.find((l) => l.id === overrideLocationId)) ||
+            mappedLocations.find((l) => l.id === currentLocationId) ||
+            mappedLocations.find((l) => l.isPosEnabled) ||
+            mappedLocations[0];
+
+          if (preferred) {
+            effectiveLocationId = preferred.id;
+            if (preferred.id !== currentLocationId) {
+              setCurrentLocationId(preferred.id);
+            }
+          }
+        } else {
+          setHasServerLocations(false);
+        }
+      }
+    } catch {
+      // Ignore transient location fetch errors
+    }
+
+    try {
+      const sessUrl =
+        resolvedFromServerLocations || overrideLocationId
+          ? `/api/pos/sessions?locationId=${encodeURIComponent(effectiveLocationId)}&limit=25`
+          : '/api/pos/sessions?limit=25';
+      const sessRes = await fetch(sessUrl, { headers, credentials: 'include' });
+      if (sessRes.ok) {
+        const sessData = await sessRes.json().catch(() => null);
+        const sessions = Array.isArray(sessData?.sessions) ? sessData.sessions : [];
+        const mappedShifts = sessions.map(mapServerShiftToPosShift);
+        const openShift = mappedShifts.find((s: PosShift) => s.status === 'Open');
+        setPosShift(openShift || createClosedPosShift(authUser.name || authUser.email || ''));
+        setPosShiftHistory(mappedShifts.filter((s: PosShift) => s.status === 'Closed'));
+        if (!resolvedFromServerLocations && openShift && sessions[0]?.location_id) {
+          setCurrentLocationId(sessions[0].location_id);
+        }
+      } else {
+        setPosShift(createClosedPosShift(authUser.name || authUser.email || ''));
+      }
+    } catch {
+      setPosShift((prev) =>
+        prev.id === 'shift-downtown-042'
+          ? createClosedPosShift(authUser.name || authUser.email || '')
+          : prev
+      );
+    }
+
+    try {
+      const prodRes = await fetch('/api/pos/products', { headers, credentials: 'include' });
+      if (prodRes.ok) {
+        const prodData = await prodRes.json().catch(() => null);
+        if (Array.isArray(prodData?.products)) {
+          setServerPosProducts(prodData.products);
+        }
+      }
+    } catch {
+      // Ignore transient product catalog fetch errors
+    }
   };
 
   const addPosCashMovement = (
@@ -2686,7 +2878,9 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setCurrentLocationId,
         currentLocation,
         locations,
+        hasServerLocations,
         products,
+        serverPosProducts,
         addProduct,
         updateProduct,
         deleteProduct,
@@ -2757,6 +2951,8 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         processPosCheckout,
         processPosReturn,
         openPosShift,
+        syncPosShift,
+        refreshPosState,
         addPosCashMovement,
         closePosShift,
         storeCart,
