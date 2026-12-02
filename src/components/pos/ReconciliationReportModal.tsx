@@ -168,7 +168,7 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
         </div>
 
         {/* Scrollable Printable Document Body */}
-        <div ref={reportRef} className="p-6 overflow-y-auto space-y-6 text-slate-900 dark:text-slate-100 text-xs">
+        <div ref={reportRef} className="p-4 sm:p-6 overflow-y-auto space-y-6 text-slate-900 dark:text-slate-100 text-xs">
           {/* Printable Header */}
           <div className="text-center pb-4 border-b border-slate-200 dark:border-slate-800 space-y-1">
             <h2 className="text-lg font-black uppercase tracking-wider text-slate-900 dark:text-white">
@@ -245,8 +245,8 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
             </div>
 
             {/* Tender Table */}
-            <div className="overflow-hidden border border-slate-200 dark:border-slate-800 rounded-2xl">
-              <table className="w-full text-left text-xs">
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-2xl">
+              <table className="w-full min-w-[360px] text-left text-xs">
                 <thead className="bg-slate-100 dark:bg-slate-800/80 font-bold text-slate-600 dark:text-slate-300">
                   <tr>
                     <th className="p-2.5">Payment Method</th>
@@ -365,7 +365,7 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
                 <p className="font-bold text-[11px] text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                   Physical Cash Denomination Count Matrix
                 </p>
-                <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 text-center font-mono text-[11px]">
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 text-center font-mono text-[11px]">
                   <div className="p-1.5 bg-white dark:bg-slate-900 rounded border">
                     <span className="text-[9px] text-slate-400 block">$100s</span>
                     <strong className="text-slate-800 dark:text-slate-200">{recon.denominations.hundreds}</strong>
@@ -407,8 +407,8 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
                 <span>3. Shift Cash Paid-In & Paid-Out Log</span>
               </h4>
 
-              <div className="overflow-hidden border border-slate-200 dark:border-slate-800 rounded-2xl">
-                <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-2xl">
+                <table className="w-full min-w-[460px] text-left text-xs">
                   <thead className="bg-slate-100 dark:bg-slate-800/80 font-bold text-slate-600 dark:text-slate-300">
                     <tr>
                       <th className="p-2.5">Time</th>

@@ -59,31 +59,31 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ order, onClose }) =>
       <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 overflow-y-auto print:p-0 print:bg-white print:static">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 my-auto flex flex-col max-h-[92vh] print:max-w-none print:shadow-none print:border-none print:rounded-none print:max-h-none">
           {/* Top Control Bar (Hidden on Print) */}
-          <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shrink-0 print:hidden">
-            <div className="flex items-center space-x-2.5">
+          <div className="px-4 sm:px-5 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2.5 shrink-0 print:hidden">
+            <div className="flex items-center space-x-2.5 min-w-0">
               {order.isPendingSync ? (
-                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/30 text-amber-400 flex items-center justify-center animate-pulse">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/30 text-amber-400 flex items-center justify-center animate-pulse shrink-0">
                   <Clock className="w-4 h-4" />
                 </div>
               ) : (
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
                   <Check className="w-4 h-4" />
                 </div>
               )}
-              <div>
-                <h3 className="font-black text-sm tracking-tight">
-                  {order.isPendingSync ? 'Offline - Sale Queued' : 'Receipt Generator & Thermal Printer Engine'}
+              <div className="min-w-0">
+                <h3 id="pos-receipt-modal-title" className="font-black text-sm tracking-tight truncate">
+                  {order.isPendingSync ? 'Offline - Sale Queued' : 'Receipt Generator & Thermal Printer'}
                 </h3>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-400 truncate">
                   {order.isPendingSync ? 'Transaction queued — awaiting server synchronization.' : `Transaction #${order.orderNumber}`}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center flex-wrap gap-1.5 sm:space-x-2 sm:gap-0">
               <button
                 onClick={() => setConfig({ ...config, showEscPosPreview: !config.showEscPosPreview })}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                className={`px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border ${
                   config.showEscPosPreview
                     ? 'bg-emerald-600 text-white border-emerald-500'
                     : 'bg-slate-800 text-slate-300 hover:text-white border-slate-700'
@@ -96,7 +96,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ order, onClose }) =>
 
               <button
                 onClick={() => setShowConfigDrawer(!showConfigDrawer)}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                className={`px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border ${
                   showConfigDrawer
                     ? 'bg-blue-600 text-white border-blue-500'
                     : 'bg-slate-800 text-slate-300 hover:text-white border-slate-700'
@@ -108,7 +108,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ order, onClose }) =>
 
               <button
                 onClick={handlePrint}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-blue-600/20"
+                className="px-3 py-2 min-h-[38px] bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-blue-600/20"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print</span>
@@ -116,7 +116,8 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ order, onClose }) =>
 
               <button
                 onClick={onClose}
-                className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                aria-label="Close receipt modal"
+                className="w-9 h-9 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -273,28 +274,28 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ order, onClose }) =>
           </div>
 
           {/* Footer Actions (Hidden on Print) */}
-          <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-wrap justify-between items-center gap-2 shrink-0 print:hidden">
+          <div className="px-4 sm:px-5 py-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0 print:hidden">
             <button
               onClick={() => handleOpenQrModal('', '')}
-              className="px-3 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3 py-2 min-h-[42px] bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <QrCode className="w-3.5 h-3.5 text-blue-600" />
               <span>Test QR Code Resolver</span>
             </button>
 
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
+              <button
+                onClick={onClose}
+                className="px-4 py-2 min-h-[42px] bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              >
+                Done / Next Sale
+              </button>
               <button
                 onClick={handlePrint}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-blue-600/20"
+                className="px-4 py-2 min-h-[42px] bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-blue-600/20"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print Thermal Receipt</span>
-              </button>
-              <button
-                onClick={onClose}
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
-              >
-                Done / Next Sale
               </button>
             </div>
           </div>

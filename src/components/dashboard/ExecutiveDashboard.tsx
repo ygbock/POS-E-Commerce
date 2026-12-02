@@ -18,6 +18,7 @@ import {
   Activity,
   Hourglass,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useCommerce } from '../../context/CommerceContext';
 import {
@@ -53,6 +54,35 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
     disposeExpiredBatch,
   } = useCommerce();
 
+  // Interactive Controls
+  const [timeframe, setTimeframe] = useState<TimeframeOption>('7days');
+  const [viewMode, setViewMode] = useState<ViewModeOption>('summary');
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [lastSyncedTime, setLastSyncedTime] = useState<string>('Just now');
+  const [orderChannelFilter, setOrderChannelFilter] = useState<'all' | 'POS' | 'ECOMMERCE'>('all');
+  const [chartMetric, setChartMetric] = useState<'revenue' | 'volume'>('revenue');
+  const [dismissedBatchAlertIds, setDismissedBatchAlertIds] = useState<string[]>(() => {
+    try {
+      const saved = sessionStorage.getItem('exec_dashboard_dismissed_batch_alerts');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const handleDismissBatchAlert = (lotId: string) => {
+    setDismissedBatchAlertIds((prev) => {
+      if (prev.includes(lotId)) return prev;
+      const next = [...prev, lotId];
+      try {
+        sessionStorage.setItem('exec_dashboard_dismissed_batch_alerts', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors in restricted environments
+      }
+      return next;
+    });
+  };
+
   // Expiring & Expired Batch Lots Alert Calculation for Inventory Manager
   const expiringBatchAlerts = useMemo(() => {
     const now = Date.now();
@@ -61,6 +91,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
 
     (batchLots || []).forEach((lot) => {
       if (lot.remainingQuantity <= 0) return;
+      if (dismissedBatchAlertIds.includes(lot.id)) return;
       const expTime = new Date(lot.expiryDate).getTime();
       const daysLeft = Math.ceil((expTime - now) / (1000 * 60 * 60 * 24));
       const value = lot.remainingQuantity * lot.unitCost;
@@ -81,15 +112,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
       totalAtRiskCount,
       totalAtRiskValue,
     };
-  }, [batchLots]);
-
-  // Interactive Controls
-  const [timeframe, setTimeframe] = useState<TimeframeOption>('7days');
-  const [viewMode, setViewMode] = useState<ViewModeOption>('summary');
-  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const [lastSyncedTime, setLastSyncedTime] = useState<string>('Just now');
-  const [orderChannelFilter, setOrderChannelFilter] = useState<'all' | 'POS' | 'ECOMMERCE'>('all');
-  const [chartMetric, setChartMetric] = useState<'revenue' | 'volume'>('revenue');
+  }, [batchLots, dismissedBatchAlertIds]);
 
   // Trigger manual refresh simulation
   const handleRefresh = () => {
@@ -304,31 +327,25 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
   return (
     <div className="space-y-5 sm:space-y-6 lg:space-y-7 animate-in fade-in duration-300 pb-10 min-w-0">
       {/* 1. EXECUTIVE HEADER & ACTION CONTROLS */}
-      <section className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-7 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 sm:gap-5">
+      <section className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-6 xl:p-7 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 sm:gap-5">
         <div className="space-y-1.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-              Executive Dashboard
-            </h1>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Zero-Desync Core</span>
-            </span>
-          </div>
+          <h1 className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 dark:text-white tracking-tight text-balance">
+            Executive Dashboard
+          </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span>Omnichannel Sales Velocity &amp; Inventory Control</span>
-            <span aria-hidden="true">•</span>
+            <span aria-hidden="true">·</span>
             <span>
               Role: <strong className="text-sky-600 dark:text-sky-400 font-bold">{currentRole}</strong>
             </span>
-            <span aria-hidden="true">•</span>
-            <span className="text-slate-400 dark:text-slate-500">Synced: {lastSyncedTime}</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-slate-500 dark:text-slate-400 ui-number">Synced {lastSyncedTime}</span>
           </p>
         </div>
 
         {/* Toolbar & Filter Options */}
-        <div className="w-full lg:w-auto flex flex-col sm:flex-row sm:items-center justify-between lg:justify-end gap-2.5 shrink-0">
-          {/* Timeframe Selector Pills */}
+        <div className="w-full xl:w-auto flex flex-col sm:flex-row sm:items-center justify-between xl:justify-end gap-2.5 shrink-0">
+          {/* Timeframe Selector */}
           <div
             role="group"
             aria-label="Dashboard timeframe"
@@ -339,7 +356,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                 key={tf}
                 type="button"
                 onClick={() => setTimeframe(tf)}
-                className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap text-center text-[11px] sm:text-xs ${
+                className={`min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap text-center text-[11px] sm:text-xs ${
                   timeframe === tf
                     ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -356,7 +373,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
               type="button"
               onClick={handleRefresh}
               disabled={isRefreshing}
-              className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors border border-slate-200/80 dark:border-slate-700 cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold"
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors border border-slate-200/80 dark:border-slate-700 cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold whitespace-nowrap"
               title="Refresh Dashboard Data"
               aria-label="Refresh Dashboard Data"
             >
@@ -367,7 +384,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
             <button
               type="button"
               onClick={handleExportCSV}
-              className="min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all border border-slate-200/80 dark:border-slate-700 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-3 sm:px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all border border-slate-200/80 dark:border-slate-700 cursor-pointer whitespace-nowrap"
             >
               <Download className="w-4 h-4 text-sky-500 shrink-0" />
               <span className="sm:hidden">CSV</span>
@@ -377,7 +394,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
             <button
               type="button"
               onClick={() => setActiveTab('pos')}
-              className="min-h-[40px] px-3 sm:px-4 py-2 bg-gradient-to-r from-sky-600 to-indigo-600 hover:opacity-95 text-white rounded-xl text-xs font-extrabold shadow-md shadow-sky-600/20 flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-3 sm:px-4 py-2 bg-gradient-to-r from-sky-600 to-indigo-600 hover:opacity-95 text-white rounded-xl text-xs font-extrabold shadow-md shadow-sky-600/20 flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
             >
               <Monitor className="w-4 h-4 shrink-0" />
               <span>Open POS</span>
@@ -386,60 +403,60 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
         </div>
       </section>
 
-      {/* 2. TOP 4 EXECUTIVE KPI CARDS (1-COL MOBILE, 2-COL TABLET, 4-COL DESKTOP) */}
-      <section aria-label="Key performance indicators" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4 lg:gap-5">
+      {/* 2. TOP 4 EXECUTIVE KPI CARDS (2-COL MOBILE & TABLET, 4-COL DESKTOP) */}
+      <section aria-label="Key performance indicators" className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-5">
         {/* KPI 1: Gross Revenue */}
-        <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between min-w-0 hover:border-sky-500/40 transition-all">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-bold gap-2">
+        <div className="p-3 sm:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between min-w-0 hover:border-sky-500/40 transition-all">
+          <div className="space-y-1.5 sm:space-y-2">
+            <div className="flex items-center justify-between text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold gap-1.5 sm:gap-2">
               <span className="uppercase tracking-wider truncate">Gross Sales</span>
-              <div className="w-8 h-8 rounded-xl bg-sky-500/10 text-sky-500 flex items-center justify-center shrink-0">
-                <DollarSign className="w-4 h-4" />
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-sky-500/10 text-sky-500 flex items-center justify-center shrink-0">
+                <DollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
             </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight ui-number">
+            <div className="flex flex-wrap items-baseline justify-between gap-1 sm:gap-2">
+              <span className="text-base sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight ui-number truncate">
                 {formatCurrency(totalRevenue)}
               </span>
-              <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-0.5">
-                <ArrowUpRight className="w-3.5 h-3.5" /> Live
+              <span className="text-[10px] sm:text-[11px] font-bold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-0.5 shrink-0">
+                <ArrowUpRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> Live
               </span>
             </div>
           </div>
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 mt-3.5 flex flex-wrap items-center justify-between text-[11px] gap-x-3 gap-y-1">
-            <span className="text-slate-500 dark:text-slate-400">
+          <div className="pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800/80 mt-2.5 sm:mt-3.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between text-[10px] sm:text-[11px] gap-x-3 gap-y-0.5">
+            <span className="text-slate-500 dark:text-slate-400 truncate">
               POS: <strong className="text-slate-800 dark:text-slate-200 ui-number">{formatCurrency(posRevenue)}</strong>
             </span>
-            <span className="text-slate-500 dark:text-slate-400">
+            <span className="text-slate-500 dark:text-slate-400 truncate">
               Online: <strong className="text-slate-800 dark:text-slate-200 ui-number">{formatCurrency(ecomRevenue)}</strong>
             </span>
           </div>
         </div>
 
         {/* KPI 2: Net Profit Margin */}
-        <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between min-w-0 hover:border-emerald-500/40 transition-all">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-bold gap-2">
+        <div className="p-3 sm:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between min-w-0 hover:border-emerald-500/40 transition-all">
+          <div className="space-y-1.5 sm:space-y-2">
+            <div className="flex items-center justify-between text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold gap-1.5 sm:gap-2">
               <span className="uppercase tracking-wider truncate">Gross Profit</span>
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
-                <TrendingUp className="w-4 h-4" />
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+                <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
             </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight ui-number">
+            <div className="flex flex-wrap items-baseline justify-between gap-1 sm:gap-2">
+              <span className="text-base sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight ui-number truncate">
                 {formatCurrency(grossProfit)}
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+              <span className="text-[10px] sm:text-[11px] font-bold text-emerald-600 dark:text-emerald-400 ui-number shrink-0">
                 {profitMarginPercent.toFixed(0)}% Margin
               </span>
             </div>
           </div>
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 mt-3.5 flex items-center justify-between text-[11px] gap-2">
+          <div className="pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800/80 mt-2.5 sm:mt-3.5 flex items-center justify-between text-[10px] sm:text-[11px] gap-1.5">
             <span className="text-slate-500 dark:text-slate-400 truncate ui-number">COGS: {formatCurrency(totalCOGS)}</span>
             <button
               type="button"
               onClick={() => setActiveTab('finance')}
-              className="text-sky-600 dark:text-sky-400 font-bold hover:underline cursor-pointer shrink-0"
+              className="min-h-[36px] px-1.5 sm:px-2 -mr-1.5 sm:-mr-2 rounded-lg text-sky-600 dark:text-sky-400 font-bold hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer shrink-0 inline-flex items-center whitespace-nowrap"
             >
               P&amp;L →
             </button>
@@ -447,28 +464,28 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
         </div>
 
         {/* KPI 3: Inventory Valuation */}
-        <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between min-w-0 hover:border-indigo-500/40 transition-all">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-bold gap-2">
-              <span className="uppercase tracking-wider truncate">Inventory Valuation</span>
-              <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center shrink-0">
-                <Boxes className="w-4 h-4" />
+        <div className="p-3 sm:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between min-w-0 hover:border-indigo-500/40 transition-all">
+          <div className="space-y-1.5 sm:space-y-2">
+            <div className="flex items-center justify-between text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold gap-1.5 sm:gap-2">
+              <span className="uppercase tracking-wider truncate">Inventory Value</span>
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center shrink-0">
+                <Boxes className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight ui-number">
+              <span className="text-base sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight ui-number truncate">
                 {formatCurrency(totalInventoryValuationCost)}
               </span>
             </div>
           </div>
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 mt-3.5 flex items-center justify-between text-[11px] gap-2">
+          <div className="pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800/80 mt-2.5 sm:mt-3.5 flex items-center justify-between text-[10px] sm:text-[11px] gap-1.5">
             <span className="text-slate-500 dark:text-slate-400 truncate ui-number">
-              {totalInventoryUnits.toLocaleString()} Units On Hand
+              {totalInventoryUnits.toLocaleString()} Units
             </span>
             <button
               type="button"
               onClick={() => setActiveTab('stock')}
-              className="text-sky-600 dark:text-sky-400 font-bold hover:underline cursor-pointer shrink-0"
+              className="min-h-[36px] px-1.5 sm:px-2 -mr-1.5 sm:-mr-2 rounded-lg text-sky-600 dark:text-sky-400 font-bold hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer shrink-0 inline-flex items-center whitespace-nowrap"
             >
               Stock →
             </button>
@@ -476,35 +493,35 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
         </div>
 
         {/* KPI 4: Fulfillment Pipeline & Low Stock Alerts */}
-        <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between min-w-0 hover:border-amber-500/40 transition-all">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-bold gap-2">
+        <div className="p-3 sm:p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between min-w-0 hover:border-amber-500/40 transition-all">
+          <div className="space-y-1.5 sm:space-y-2">
+            <div className="flex items-center justify-between text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold gap-1.5 sm:gap-2">
               <span className="uppercase tracking-wider truncate">Pipeline &amp; Alerts</span>
-              <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
-                <Truck className="w-4 h-4" />
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+                <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
             </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <span className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight ui-number">
+            <div className="flex flex-wrap items-baseline justify-between gap-1 sm:gap-2">
+              <div className="min-w-0">
+                <span className="text-base sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight ui-number">
                   {pendingFulfillmentOrders.length}
                 </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 ml-1.5">Pending</span>
+                <span className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 ml-1">Pending</span>
               </div>
               {(lowStockVariantsCount > 0 || outOfStockVariantsCount > 0) && (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 inline-flex items-center gap-1">
+                <span className="text-[10px] sm:text-[11px] font-bold text-rose-600 dark:text-rose-400 inline-flex items-center gap-0.5 shrink-0">
                   <AlertTriangle className="w-3 h-3 shrink-0" />
-                  <span>{lowStockVariantsCount + outOfStockVariantsCount} Alert</span>
+                  <span className="ui-number">{lowStockVariantsCount + outOfStockVariantsCount} Alert</span>
                 </span>
               )}
             </div>
           </div>
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 mt-3.5 flex items-center justify-between text-[11px] gap-2">
+          <div className="pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800/80 mt-2.5 sm:mt-3.5 flex items-center justify-between text-[10px] sm:text-[11px] gap-1.5">
             <span className="text-slate-500 dark:text-slate-400 truncate ui-number">{fulfillmentRate}% Fulfilled</span>
             <button
               type="button"
               onClick={() => setActiveTab('orders')}
-              className="text-sky-600 dark:text-sky-400 font-bold hover:underline cursor-pointer shrink-0"
+              className="min-h-[36px] px-1.5 sm:px-2 -mr-1.5 sm:-mr-2 rounded-lg text-sky-600 dark:text-sky-400 font-bold hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer shrink-0 inline-flex items-center whitespace-nowrap"
             >
               Fulfill →
             </button>
@@ -512,21 +529,25 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
         </div>
       </section>
 
-      {/* 2.5 INVENTORY MANAGER EXPIRING SOON STOCK ALERTS */}
+      {/* 2.5 INVENTORY MANAGER EXPIRING SOON STOCK ALERTS (TEMPORAL DISMISSIBLE NOTICES) */}
       {expiringBatchAlerts.totalAtRiskCount > 0 && (
-        <section className="bg-gradient-to-r from-amber-500/10 via-rose-500/10 to-orange-500/10 border border-amber-500/30 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+        <section
+          aria-label="Expiring soon stock alerts"
+          className="bg-gradient-to-r from-amber-500/10 via-rose-500/10 to-orange-500/10 border border-amber-500/30 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4"
+        >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center space-x-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/30 shrink-0">
                 <Hourglass className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                     Expiring Soon Stock Alerts
                   </h3>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-rose-500 text-white shrink-0">
-                    {expiringBatchAlerts.totalAtRiskCount} Batches at Risk
+                  <span aria-hidden="true" className="text-slate-400">·</span>
+                  <span className="text-xs font-bold text-rose-600 dark:text-rose-400 ui-number">
+                    {expiringBatchAlerts.totalAtRiskCount} Active {expiringBatchAlerts.totalAtRiskCount === 1 ? 'Notice' : 'Notices'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
@@ -542,7 +563,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
             <button
               type="button"
               onClick={() => setActiveTab('stock')}
-              className="w-full md:w-auto min-h-[42px] px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+              className="w-full md:w-auto min-h-[44px] px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition-colors shrink-0 cursor-pointer whitespace-nowrap"
             >
               <span>Manage Batch Registry</span>
               <ChevronRight className="w-4 h-4 shrink-0" />
@@ -558,23 +579,35 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                   className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between space-y-2.5 min-w-0"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="font-mono text-[10px] font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700">
-                        {lot.batchNumber}
-                      </span>
-                      <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1 mt-1.5">{lot.productName}</p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-mono text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                          {lot.batchNumber}
+                        </span>
+                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                        <span
+                          className={`text-[11px] font-bold whitespace-nowrap ${
+                            isExpired
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {isExpired ? `Expired (${Math.abs(lot.daysLeft)}d ago)` : `Expiring in ${lot.daysLeft}d`}
+                        </span>
+                      </div>
+                      <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1 mt-1">{lot.productName}</p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{lot.locationName}</p>
                     </div>
 
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
-                        isExpired
-                          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900'
-                          : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-900'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={() => handleDismissBatchAlert(lot.id)}
+                      className="min-h-[36px] min-w-[36px] -mt-1 -mr-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                      aria-label={`Close alert for ${lot.batchNumber}`}
+                      title="Close notice"
                     >
-                      {isExpired ? `Expired (${Math.abs(lot.daysLeft)}d ago)` : `Expiring in ${lot.daysLeft}d`}
-                    </span>
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-100 dark:border-slate-800 gap-2">
@@ -589,7 +622,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                             disposeExpiredBatch(lot.id, 'Disposed from Dashboard Alert');
                           }
                         }}
-                        className="min-h-[32px] px-2 text-rose-600 dark:text-rose-400 hover:underline font-bold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
+                        className="min-h-[36px] px-2.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Dispose</span>
@@ -603,25 +636,25 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
         </section>
       )}
 
-      {/* 3. EXECUTIVE VIEW TABS (SUMMARY / ANALYTICS / LOCATIONS / CHANNELS / AUDIT) */}
+      {/* 3. EXECUTIVE VIEW TABS (HORIZONTALLY SCROLLABLE ON MOBILE, SINGLE ALIGNED ROW) */}
       <div
         role="tablist"
         aria-label="Executive dashboard views"
-        className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap items-center gap-1.5 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs"
+        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x snap-proximity touch-pan-x bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs"
       >
         <button
           type="button"
           role="tab"
           aria-selected={viewMode === 'summary'}
           onClick={() => setViewMode('summary')}
-          className={`min-h-[42px] px-3 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center lg:justify-start gap-1.5 text-center ${
+          className={`shrink-0 snap-start min-h-[44px] px-3 sm:px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
             viewMode === 'summary'
               ? 'bg-sky-600 text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/60'
           }`}
         >
           <BarChart3 className="w-4 h-4 shrink-0" />
-          <span className="truncate">Executive Summary</span>
+          <span>Executive Summary</span>
         </button>
 
         <button
@@ -629,14 +662,14 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
           role="tab"
           aria-selected={viewMode === 'analytics'}
           onClick={() => setViewMode('analytics')}
-          className={`min-h-[42px] px-3 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center lg:justify-start gap-1.5 text-center ${
+          className={`shrink-0 snap-start min-h-[44px] px-3 sm:px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
             viewMode === 'analytics'
               ? 'bg-sky-600 text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/60'
           }`}
         >
           <Sparkles className={`w-4 h-4 shrink-0 ${viewMode === 'analytics' ? 'text-white' : 'text-sky-500'}`} />
-          <span className="truncate">Advanced Analytics</span>
+          <span>Advanced Analytics</span>
         </button>
 
         <button
@@ -644,14 +677,14 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
           role="tab"
           aria-selected={viewMode === 'locations'}
           onClick={() => setViewMode('locations')}
-          className={`min-h-[42px] px-3 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center lg:justify-start gap-1.5 text-center ${
+          className={`shrink-0 snap-start min-h-[44px] px-3 sm:px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
             viewMode === 'locations'
               ? 'bg-sky-600 text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/60'
           }`}
         >
           <Building2 className="w-4 h-4 shrink-0" />
-          <span className="truncate">Locations ({locations.length})</span>
+          <span className="ui-number">Locations ({locations.length})</span>
         </button>
 
         <button
@@ -659,14 +692,14 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
           role="tab"
           aria-selected={viewMode === 'channels'}
           onClick={() => setViewMode('channels')}
-          className={`min-h-[42px] px-3 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center lg:justify-start gap-1.5 text-center ${
+          className={`shrink-0 snap-start min-h-[44px] px-3 sm:px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
             viewMode === 'channels'
               ? 'bg-sky-600 text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/60'
           }`}
         >
           <PieChartIcon className="w-4 h-4 shrink-0" />
-          <span className="truncate">Channel Mix</span>
+          <span>Channel Mix</span>
         </button>
 
         <button
@@ -674,14 +707,14 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
           role="tab"
           aria-selected={viewMode === 'audit'}
           onClick={() => setViewMode('audit')}
-          className={`col-span-2 sm:col-span-1 min-h-[42px] px-3 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center lg:justify-start gap-1.5 text-center ${
+          className={`shrink-0 snap-start min-h-[44px] px-3 sm:px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
             viewMode === 'audit'
               ? 'bg-sky-600 text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/60'
           }`}
         >
           <Activity className="w-4 h-4 shrink-0" />
-          <span className="truncate">Audit Stream ({stockMovements.length})</span>
+          <span className="ui-number">Audit Stream ({stockMovements.length})</span>
         </button>
       </div>
 
@@ -690,9 +723,9 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
 
       {/* 4. MAIN SUMMARY VIEW MODE */}
       {(viewMode === 'summary' || viewMode === 'channels') && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
-          {/* Revenue Velocity Chart (8 cols) */}
-          <div className="lg:col-span-8 min-w-0 bg-white dark:bg-slate-900 p-4 sm:p-6 lg:p-7 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6">
+          {/* Revenue Velocity Chart (8 cols on xl desktop, full width on mobile & tablet) */}
+          <div className="xl:col-span-8 min-w-0 bg-white dark:bg-slate-900 p-4 sm:p-6 xl:p-7 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
               <div className="min-w-0">
                 <h3 className="font-extrabold text-base text-slate-900 dark:text-white tracking-tight">
@@ -707,7 +740,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                 <button
                   type="button"
                   onClick={() => setChartMetric('revenue')}
-                  className={`min-h-[34px] px-3 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] sm:min-h-[36px] px-3 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                     chartMetric === 'revenue'
                       ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
                       : 'text-slate-500 dark:text-slate-400'
@@ -718,7 +751,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                 <button
                   type="button"
                   onClick={() => setChartMetric('volume')}
-                  className={`min-h-[34px] px-3 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] sm:min-h-[36px] px-3 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                     chartMetric === 'volume'
                       ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
                       : 'text-slate-500 dark:text-slate-400'
@@ -730,7 +763,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
             </div>
 
             {/* Area Chart Container */}
-            <div className="h-60 sm:h-72 lg:h-80 w-full min-w-0">
+            <div className="h-56 sm:h-72 xl:h-80 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={revenueTrendData} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
                   <defs>
@@ -745,11 +778,16 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                   </defs>
                   <XAxis dataKey="period" stroke="#94a3b8" fontSize={11} tickLine={false} />
                   <YAxis
-                    width={48}
+                    width={52}
                     stroke="#94a3b8"
                     fontSize={11}
                     tickLine={false}
-                    tickFormatter={(v) => (chartMetric === 'revenue' ? `$${v}` : String(v))}
+                    tickFormatter={(v) => {
+                      const num = Number(v) || 0;
+                      if (chartMetric !== 'revenue') return String(num);
+                      if (Math.abs(num) >= 1000) return `$${(num / 1000).toFixed(1)}k`;
+                      return `$${num}`;
+                    }}
                   />
                   <Tooltip
                     contentStyle={{
@@ -791,77 +829,81 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
             </div>
           </div>
 
-          {/* Channel Mix & Payment Gateway (4 cols) */}
-          <div className="lg:col-span-4 min-w-0 bg-white dark:bg-slate-900 p-4 sm:p-6 lg:p-7 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between space-y-5">
-            <div>
-              <h3 className="font-extrabold text-base text-slate-900 dark:text-white tracking-tight mb-1">
-                Channel &amp; Payment Mix
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                Gross sales volume split across channels
-              </p>
+          {/* Channel Mix & Payment Gateway (4 cols on xl desktop, 2-col internal layout on tablet) */}
+          <div className="xl:col-span-4 min-w-0 bg-white dark:bg-slate-900 p-4 sm:p-6 xl:p-7 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-5 items-center">
+              <div className="min-w-0">
+                <h3 className="font-extrabold text-base text-slate-900 dark:text-white tracking-tight mb-1">
+                  Channel &amp; Payment Mix
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                  Gross sales volume split across channels
+                </p>
 
-              <div className="h-44 sm:h-48 w-full min-w-0 flex items-center justify-center">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={channelSplitData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={52}
-                      outerRadius={72}
-                      paddingAngle={5}
-                      dataKey="value"
-                    >
-                      {channelSplitData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
+                <div className="h-44 sm:h-48 w-full min-w-0 flex items-center justify-center">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={channelSplitData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={52}
+                        outerRadius={72}
+                        paddingAngle={5}
+                        dataKey="value"
+                      >
+                        {channelSplitData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
+                        formatter={(v: any) => [formatCurrency(Number(v)), '']}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="space-y-4 min-w-0">
+                <div className="space-y-2 text-xs">
+                  <div className="flex justify-between items-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 gap-2">
+                    <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200 min-w-0 truncate">
+                      <span className="w-2.5 h-2.5 rounded-full bg-sky-600 shrink-0" />
+                      <span className="truncate">POS Retail</span>
+                    </span>
+                    <span className="font-bold text-slate-900 dark:text-white ui-number shrink-0">{formatCurrency(posRevenue)}</span>
+                  </div>
+                  <div className="flex justify-between items-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 gap-2">
+                    <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200 min-w-0 truncate">
+                      <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0" />
+                      <span className="truncate">Storefront</span>
+                    </span>
+                    <span className="font-bold text-slate-900 dark:text-white ui-number shrink-0">{formatCurrency(ecomRevenue)}</span>
+                  </div>
+                </div>
+
+                {/* Payment Method Distribution */}
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+                    Preferred Payment Methods
+                  </span>
+                  {paymentMethodData.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-2">No recorded payments in current period.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                      {paymentMethodData.map((pm) => (
+                        <div key={pm.name} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 gap-2 min-w-0">
+                          <span className="text-slate-700 dark:text-slate-300 font-medium truncate">{pm.name}</span>
+                          <strong className="text-slate-900 dark:text-white ui-number shrink-0">
+                            {pm.sharePercent}%
+                          </strong>
+                        </div>
                       ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
-                      formatter={(v: any) => [formatCurrency(Number(v)), '']}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-
-              <div className="space-y-2 text-xs pt-2">
-                <div className="flex justify-between items-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 gap-2">
-                  <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200 min-w-0 truncate">
-                    <span className="w-2.5 h-2.5 rounded-full bg-sky-600 shrink-0" />
-                    <span className="truncate">POS Retail</span>
-                  </span>
-                  <span className="font-bold text-slate-900 dark:text-white ui-number shrink-0">{formatCurrency(posRevenue)}</span>
-                </div>
-                <div className="flex justify-between items-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 gap-2">
-                  <span className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200 min-w-0 truncate">
-                    <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0" />
-                    <span className="truncate">Storefront</span>
-                  </span>
-                  <span className="font-bold text-slate-900 dark:text-white ui-number shrink-0">{formatCurrency(ecomRevenue)}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Payment Method Distribution */}
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-                Preferred Payment Methods
-              </span>
-              {paymentMethodData.length === 0 ? (
-                <p className="text-xs text-slate-400 py-2">No recorded payments in current period.</p>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                  {paymentMethodData.map((pm) => (
-                    <div key={pm.name} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 gap-2 min-w-0">
-                      <span className="text-slate-700 dark:text-slate-300 font-medium truncate">{pm.name}</span>
-                      <strong className="text-slate-900 dark:text-white ui-number shrink-0">
-                        {pm.sharePercent}%
-                      </strong>
                     </div>
-                  ))}
+                  )}
                 </div>
-              )}
+              </div>
             </div>
           </div>
         </div>
@@ -882,7 +924,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
             <button
               type="button"
               onClick={() => setActiveTab('stock')}
-              className="self-start sm:self-auto text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1 cursor-pointer min-h-[36px]"
+              className="self-start sm:self-auto text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1 cursor-pointer min-h-[40px]"
             >
               <span>Manage Locations &amp; Bins</span>
               <ChevronRight className="w-4 h-4 shrink-0" />
@@ -895,22 +937,22 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                 key={loc.id}
                 className="p-4 sm:p-5 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-4 flex flex-col justify-between hover:border-sky-500/40 transition-all min-w-0"
               >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border truncate ${
+                      className={`font-bold truncate ${
                         loc.type === 'Warehouse'
-                          ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                          ? 'text-amber-600 dark:text-amber-400'
                           : loc.type === 'Retail Store'
-                          ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30'
-                          : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/30'
+                          ? 'text-sky-600 dark:text-sky-400'
+                          : 'text-indigo-600 dark:text-indigo-400'
                       }`}
                     >
                       {loc.type}
                     </span>
                     {loc.isPosEnabled && (
-                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 shrink-0">
-                        <Monitor className="w-3 h-3" />
+                      <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 shrink-0">
+                        <Monitor className="w-3.5 h-3.5" />
                         <span>POS Active</span>
                       </span>
                     )}
@@ -943,7 +985,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                   <button
                     type="button"
                     onClick={() => setActiveTab('stock')}
-                    className="w-full min-h-[40px] py-2 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer flex items-center justify-center gap-1.5"
+                    className="w-full min-h-[44px] py-2 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     <span>View Location Bins</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -957,9 +999,9 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
 
       {/* 6. RECENT ORDERS TABLE & LIVE AUDIT STREAM SPLIT */}
       {(viewMode === 'summary' || viewMode === 'audit') && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6">
           {/* Recent Integrated Orders Table */}
-          <div className="lg:col-span-7 xl:col-span-8 min-w-0 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between overflow-hidden">
+          <div className="xl:col-span-8 min-w-0 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between overflow-hidden">
             <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="font-extrabold text-base text-slate-900 dark:text-white tracking-tight">
@@ -970,12 +1012,12 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                 </p>
               </div>
 
-              {/* Channel Filter Pills */}
+              {/* Channel Filter */}
               <div className="p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 grid grid-cols-3 sm:inline-flex text-[11px] font-bold">
                 <button
                   type="button"
                   onClick={() => setOrderChannelFilter('all')}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] sm:min-h-[36px] px-2.5 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ui-number ${
                     orderChannelFilter === 'all'
                       ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
                       : 'text-slate-500 dark:text-slate-400'
@@ -986,7 +1028,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                 <button
                   type="button"
                   onClick={() => setOrderChannelFilter('POS')}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] sm:min-h-[36px] px-2.5 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                     orderChannelFilter === 'POS'
                       ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
                       : 'text-slate-500 dark:text-slate-400'
@@ -997,7 +1039,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                 <button
                   type="button"
                   onClick={() => setOrderChannelFilter('ECOMMERCE')}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] sm:min-h-[36px] px-2.5 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                     orderChannelFilter === 'ECOMMERCE'
                       ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
                       : 'text-slate-500 dark:text-slate-400'
@@ -1020,15 +1062,16 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                       className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 space-y-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono text-xs font-bold text-slate-900 dark:text-white truncate">
+                        <div className="flex items-center gap-1.5 min-w-0 text-xs">
+                          <span className="font-mono font-bold text-slate-900 dark:text-white truncate">
                             {o.orderNumber}
                           </span>
+                          <span aria-hidden="true" className="text-slate-400">·</span>
                           <span
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${
+                            className={`text-[11px] font-bold shrink-0 ${
                               o.source === 'POS'
-                                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30'
-                                : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/30'
+                                ? 'text-sky-600 dark:text-sky-400'
+                                : 'text-indigo-600 dark:text-indigo-400'
                             }`}
                           >
                             {o.source === 'POS' ? 'POS' : 'Online'}
@@ -1042,15 +1085,15 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                       <div className="flex items-center justify-between text-xs gap-2">
                         <div className="min-w-0 truncate">
                           <span className="font-bold text-slate-800 dark:text-slate-200">{o.customerName || 'Walk-In Customer'}</span>
-                          <span className="text-[11px] text-slate-400 dark:text-slate-500 ml-1.5">• {o.items.length} items</span>
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500 ml-1.5 ui-number">· {o.items.length} items</span>
                         </div>
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                          className={`text-[11px] font-bold shrink-0 ${
                             o.status === 'Completed' || o.status === 'Delivered'
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                              ? 'text-emerald-600 dark:text-emerald-400'
                               : o.status === 'Picking' || o.status === 'Stock Reserved'
-                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                              : 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-sky-600 dark:text-sky-400'
                           }`}
                         >
                           {o.status}
@@ -1067,11 +1110,11 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
               <table className="w-full text-left text-xs sm:text-sm text-slate-700 dark:text-slate-300">
                 <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 uppercase text-[10px] font-black tracking-wider border-b border-slate-200 dark:border-slate-800">
                   <tr>
-                    <th className="py-3 px-5">Order #</th>
-                    <th className="py-3 px-5">Customer</th>
-                    <th className="py-3 px-5">Channel</th>
-                    <th className="py-3 px-5 text-right">Total</th>
-                    <th className="py-3 px-5 text-center">Fulfillment</th>
+                    <th className="py-3 px-4 xl:px-5">Order #</th>
+                    <th className="py-3 px-4 xl:px-5">Customer</th>
+                    <th className="py-3 px-4 xl:px-5">Channel</th>
+                    <th className="py-3 px-4 xl:px-5 text-right">Total</th>
+                    <th className="py-3 px-4 xl:px-5 text-right">Fulfillment</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1084,35 +1127,35 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                   ) : (
                     filteredOrders.slice(0, 6).map((o) => (
                       <tr key={o.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="py-3.5 px-5 font-mono text-xs font-bold text-slate-900 dark:text-white">
+                        <td className="py-3 px-4 xl:px-5 font-mono text-xs font-bold text-slate-900 dark:text-white whitespace-nowrap">
                           {o.orderNumber}
                         </td>
-                        <td className="py-3.5 px-5">
+                        <td className="py-3 px-4 xl:px-5">
                           <div className="font-bold text-slate-900 dark:text-white text-xs">{o.customerName || 'Walk-In Customer'}</div>
-                          <div className="text-[10px] text-slate-400 dark:text-slate-500">{o.items.length} item(s)</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 ui-number">{o.items.length} item(s)</div>
                         </td>
-                        <td className="py-3.5 px-5">
+                        <td className="py-3 px-4 xl:px-5 whitespace-nowrap">
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                            className={`text-xs font-bold ${
                               o.source === 'POS'
-                                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30'
-                                : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/30'
+                                ? 'text-sky-600 dark:text-sky-400'
+                                : 'text-indigo-600 dark:text-indigo-400'
                             }`}
                           >
                             {o.source === 'POS' ? 'POS Store' : 'Online Store'}
                           </span>
                         </td>
-                        <td className="py-3.5 px-5 text-right font-mono font-bold text-slate-900 dark:text-white ui-number">
+                        <td className="py-3 px-4 xl:px-5 text-right font-mono font-bold text-slate-900 dark:text-white ui-number whitespace-nowrap">
                           {formatCurrency(o.totalAmount)}
                         </td>
-                        <td className="py-3.5 px-5 text-center">
+                        <td className="py-3 px-4 xl:px-5 text-right whitespace-nowrap">
                           <span
-                            className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                            className={`text-xs font-bold ${
                               o.status === 'Completed' || o.status === 'Delivered'
-                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                                ? 'text-emerald-600 dark:text-emerald-400'
                                 : o.status === 'Picking' || o.status === 'Stock Reserved'
-                                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                                : 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-sky-600 dark:text-sky-400'
                             }`}
                           >
                             {o.status}
@@ -1126,13 +1169,13 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
             </div>
 
             <div className="p-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <span className="text-slate-500 dark:text-slate-400">
+              <span className="text-slate-500 dark:text-slate-400 ui-number">
                 Showing top {Math.min(6, filteredOrders.length)} of {filteredOrders.length} orders
               </span>
               <button
                 type="button"
                 onClick={() => setActiveTab('orders')}
-                className="text-sky-600 dark:text-sky-400 font-bold hover:underline flex items-center gap-1 cursor-pointer self-start sm:self-auto"
+                className="min-h-[40px] text-sky-600 dark:text-sky-400 font-bold hover:underline flex items-center gap-1 cursor-pointer self-start sm:self-auto"
               >
                 <span>View Full Order Pipeline ({orders.length})</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1141,7 +1184,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
           </div>
 
           {/* Live Stock Events & Audit Activity Stream */}
-          <div className="lg:col-span-5 xl:col-span-4 min-w-0 bg-white dark:bg-slate-900 p-4 sm:p-6 lg:p-7 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between space-y-5">
+          <div className="xl:col-span-4 min-w-0 bg-white dark:bg-slate-900 p-4 sm:p-6 xl:p-7 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between space-y-5">
             <div>
               <div className="flex items-center justify-between mb-4 gap-2">
                 <h3 className="font-extrabold text-base text-slate-900 dark:text-white tracking-tight">
@@ -1150,7 +1193,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                 <button
                   type="button"
                   onClick={() => setActiveTab('movements')}
-                  className="text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer shrink-0"
+                  className="min-h-[36px] inline-flex items-center text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer shrink-0"
                 >
                   Full Audit Trail
                 </button>
@@ -1161,9 +1204,9 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ setActiveTab }) =
                   No stock movements recorded yet.
                 </div>
               ) : (
-                <div className="space-y-3 max-h-[380px] overflow-y-auto custom-scrollbar pr-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5 max-h-[380px] overflow-y-auto custom-scrollbar pr-1">
                   {stockMovements.slice(0, streamLimit).map((mov) => (
-                    <div key={mov.id} className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800 space-y-1 text-xs">
+                    <div key={mov.id} className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800 space-y-1 text-xs min-w-0">
                       <div className="flex items-center justify-between font-bold gap-2">
                         <span className="text-slate-900 dark:text-white truncate flex-1 min-w-0">{mov.productName}</span>
                         <span

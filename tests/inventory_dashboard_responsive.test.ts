@@ -46,17 +46,26 @@ async function main() {
   expectNotIncludes(products, 'Swipe horizontally to view full', 'ProductManagement should use responsive cards instead of swipe-table banners.');
 
   // 4. ExecutiveDashboard & AdvancedAnalyticsView responsive layout and design
-  expectIncludes(exec, 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4', 'ExecutiveDashboard KPI cards must stack on mobile, 2x2 on tablet, and 4-col on desktop.');
-  expectIncludes(exec, 'grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap', 'ExecutiveDashboard view tabs must wrap cleanly on mobile and tablet without hidden horizontal overflow.');
-  expectIncludes(exec, 'lg:col-span-8 min-w-0', 'ExecutiveDashboard chart grid items must include min-w-0 so Recharts containers shrink safely.');
-  expectIncludes(exec, 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4', 'ExecutiveDashboard location cards must adapt across mobile, tablet, and desktop.');
+  expectIncludes(exec, 'flex-col xl:flex-row xl:items-center xl:justify-between', 'ExecutiveDashboard header must stack cleanly on mobile and tablet before xl.');
+  expectIncludes(exec, 'grid grid-cols-2 xl:grid-cols-4', 'ExecutiveDashboard KPI cards must align two columns per row on mobile and tablet and four columns on xl desktop.');
+  expectIncludes(exec, 'handleDismissBatchAlert', 'ExecutiveDashboard Expiring Soon Stock Alerts must support dismissing individual temporal notices.');
+  expectIncludes(exec, 'Close alert for', 'ExecutiveDashboard expiring stock alert cards must render accessible per-notice close buttons.');
+  expectIncludes(exec, 'flex items-center gap-1.5 overflow-x-auto no-scrollbar', 'ExecutiveDashboard view tabs must align on a single horizontally scrollable row on mobile devices.');
+  expectIncludes(exec, 'shrink-0 snap-start min-h-[44px]', 'ExecutiveDashboard view tabs must remain unclipped single-line touch targets inside the horizontal scroll bar.');
+  expectIncludes(exec, 'xl:col-span-8 min-w-0', 'ExecutiveDashboard chart and order grids must give full width on tablet and include min-w-0 so Recharts shrink safely.');
+  expectIncludes(exec, 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1', 'ExecutiveDashboard Channel & Payment Mix must use a 2-column internal grid on tablet.');
+  expectIncludes(exec, 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4', 'ExecutiveDashboard location cards must adapt across mobile, tablet, and desktop.');
   expectIncludes(exec, 'grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 sm:p-4', 'ExecutiveDashboard recent orders must render responsive cards below md.');
   expectIncludes(exec, 'hidden md:block overflow-x-auto', 'ExecutiveDashboard orders table must render at md+.');
+  expectIncludes(exec, 'min-h-[44px]', 'ExecutiveDashboard primary controls and tabs must enforce 44px touch targets.');
   expectNotIncludes(exec, 'xs:', 'ExecutiveDashboard must not rely on undefined xs: Tailwind breakpoints.');
   expectNotIncludes(exec, 'slate-750', 'ExecutiveDashboard must use valid Tailwind color tokens.');
+  expectNotIncludes(exec, 'Zero-Desync Core', 'ExecutiveDashboard header should use clean unboxed metadata instead of pulsing status pills.');
 
   expectIncludes(analytics, 'grid grid-cols-1 sm:grid-cols-2 lg:flex', 'AdvancedAnalyticsView filter controls must stack cleanly on mobile and tablet.');
-  expectIncludes(analytics, 'lg:col-span-2 min-w-0', 'AdvancedAnalyticsView chart cards must include min-w-0.');
+  expectIncludes(analytics, 'grid grid-cols-2 xl:grid-cols-4', 'AdvancedAnalyticsView KPI stat cards below Reports & Analytics must align two columns per row on mobile.');
+  expectIncludes(analytics, 'xl:col-span-2 min-w-0', 'AdvancedAnalyticsView chart cards must defer 2:1 desktop split to xl and include min-w-0.');
+  expectIncludes(analytics, 'grid grid-cols-2 gap-2.5 sm:gap-4', 'AdvancedAnalyticsView valuation and report totals stat grids must align two columns per row on mobile.');
 
   // 5. Shell Header & Bottom Nav alignment
   expectIncludes(header, 'flex-1 min-w-0 max-w-[180px]', 'Header search input must shrink gracefully on narrow mobile viewports.');

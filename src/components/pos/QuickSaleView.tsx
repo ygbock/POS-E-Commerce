@@ -269,11 +269,11 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg">
+    <div className="flex flex-col min-h-[calc(100dvh-10.5rem)] lg:h-full bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 lg:overflow-hidden font-sans rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg">
       {/* 1. TOP QUICK SALE ACTION HEADER */}
-      <div className="bg-slate-900 text-white px-3 sm:px-4 py-2.5 sm:py-3 shrink-0 flex items-center justify-between border-b border-slate-800 gap-2">
+      <div className="bg-slate-900 text-white px-3.5 sm:px-4 py-3 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 gap-2.5 rounded-t-2xl">
         <div className="flex items-center space-x-2.5 min-w-0">
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center font-black shrink-0">
+          <div className="w-9 h-9 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center font-black shrink-0">
             <Tablet className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
           </div>
           <div className="min-w-0">
@@ -285,108 +285,108 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 </span>
               </h2>
             </div>
-            <p className="text-[10px] sm:text-[11px] text-slate-400 font-medium truncate">
+            <p className="text-[11px] text-slate-400 font-medium truncate">
               {currentLocation.name} • {posShift.cashierName}
             </p>
           </div>
         </div>
 
-        {/* Header Action Controls */}
-        <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
+        {/* Header Action Controls - All controls accessible on mobile and tablet */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenCashMovement}
-            className="hidden sm:flex px-2.5 py-1.5 sm:px-3 sm:py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold items-center gap-1.5 transition-colors cursor-pointer border border-slate-700"
+            className="min-h-[40px] px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-700 whitespace-nowrap"
           >
-            <Banknote className="w-3.5 h-3.5 text-emerald-400" />
+            <Banknote className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span>Cash In/Out</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenShift}
-            className="hidden sm:flex px-2.5 py-1.5 sm:px-3 sm:py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold items-center gap-1.5 transition-colors cursor-pointer border border-slate-700"
+            className="min-h-[40px] px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-700 whitespace-nowrap"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-sky-400" />
+            <RotateCcw className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span>Shift</span>
           </button>
 
           <button
             type="button"
             onClick={onSwitchToStandard}
-            className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
+            className="min-h-[40px] px-3 sm:px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer whitespace-nowrap ml-auto sm:ml-0"
           >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span className="hidden xs:inline">Standard Terminal</span>
-            <span className="xs:hidden">Standard</span>
+            <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Standard Terminal</span>
+            <span className="sm:hidden">Standard</span>
           </button>
         </div>
       </div>
 
       {/* 2. MOBILE / TABLET TAB SEGMENTED CONTROL (Visible on screens < lg) */}
-      <div className="lg:hidden bg-slate-900 px-2.5 py-2 border-b border-slate-800 flex items-center justify-between gap-1.5 shrink-0">
+      <div className="lg:hidden bg-slate-900 px-2.5 py-2 border-b border-slate-800 grid grid-cols-3 gap-1.5 shrink-0">
         <button
           type="button"
           onClick={() => setMobileTab('catalog')}
-          className={`flex-1 py-2 px-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition-all cursor-pointer ${
+          className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
             mobileTab === 'catalog'
               ? 'bg-amber-500 text-slate-950 shadow-md'
               : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
           }`}
         >
-          <LayoutGrid className="w-3.5 h-3.5" />
+          <LayoutGrid className="w-4 h-4 shrink-0" />
           <span>Tiles</span>
         </button>
 
         <button
           type="button"
           onClick={() => setMobileTab('keypad')}
-          className={`flex-1 py-2 px-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition-all cursor-pointer ${
+          className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
             mobileTab === 'keypad'
               ? 'bg-amber-500 text-slate-950 shadow-md'
               : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
           }`}
         >
-          <Calculator className="w-3.5 h-3.5" />
+          <Calculator className="w-4 h-4 shrink-0" />
           <span>Keypad</span>
         </button>
 
         <button
           type="button"
           onClick={() => setMobileTab('cart')}
-          className={`flex-1 py-2 px-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition-all cursor-pointer ${
+          className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ui-number ${
             mobileTab === 'cart'
               ? 'bg-amber-500 text-slate-950 shadow-md'
               : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
           }`}
         >
-          <CreditCard className="w-3.5 h-3.5" />
+          <CreditCard className="w-4 h-4 shrink-0" />
           <span>Cart ({totalItemCount})</span>
         </button>
       </div>
 
       {/* 3. MAIN CONTENT BODY */}
-      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden p-2 sm:p-3 gap-2.5 sm:gap-3">
+      <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden p-2.5 sm:p-3 gap-2.5 sm:gap-3">
         
         {/* LEFT / MAIN COLUMN (Product Tiles & Custom Keypad) */}
         <div
-          className={`flex-1 flex-col min-w-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden ${
+          className={`flex-1 flex-col min-w-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs lg:overflow-hidden ${
             mobileTab === 'cart' ? 'hidden lg:flex' : 'flex'
           }`}
         >
           {/* UNIFIED SINGLE SEARCH & BARCODE SCANNER INPUT */}
-          <div className={`p-2 sm:p-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 space-y-2 shrink-0 relative ${mobileTab === 'cart' ? 'hidden lg:block' : 'block'}`}>
+          <div className={`p-2.5 sm:p-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 space-y-2 shrink-0 relative rounded-t-2xl ${mobileTab === 'cart' ? 'hidden lg:block' : 'block'}`}>
             {scanFlash && (
               <div className="absolute inset-0 bg-emerald-500/15 backdrop-blur-2xs rounded-t-2xl z-0 animate-pulse pointer-events-none" />
             )}
             <form onSubmit={handleUnifiedSearchSubmit} className="relative flex items-center z-10">
-              <Search className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 transition-colors ${scanFlash ? 'text-emerald-500 font-bold' : 'text-slate-400'}`} />
+              <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 transition-colors ${scanFlash ? 'text-emerald-500 font-bold' : 'text-slate-400'}`} />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search catalog or scan barcode / SKU..."
-                className={`w-full border rounded-xl py-2 sm:py-2.5 pl-9 pr-24 text-xs font-bold focus:outline-none shadow-xs transition-all duration-200 ${
+                className={`w-full min-h-[44px] border rounded-xl py-2.5 pl-10 pr-24 text-xs sm:text-sm font-semibold focus:outline-none shadow-xs transition-all duration-200 ${
                   scanFlash
                     ? 'bg-emerald-50 dark:bg-emerald-950/80 border-emerald-500 text-emerald-900 dark:text-emerald-100 ring-4 ring-emerald-500/50 shadow-[0_0_20px_rgba(16,185,129,0.4)] scale-[1.01]'
                     : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:border-amber-500'
@@ -396,15 +396,16 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
-                  className="absolute right-20 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                  className="absolute right-20 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Clear search"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setShowScannerModal(true)}
-                className={`absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all shadow-xs ${
+                className={`absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] px-3 rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all shadow-xs ${
                   scanFlash
                     ? 'bg-emerald-500 text-slate-950 scale-105 shadow-[0_0_12px_rgba(16,185,129,0.6)]'
                     : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
@@ -412,7 +413,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 title="Open Camera Barcode & QR Scanner"
               >
                 <Camera className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">Scan</span>
+                <span className="hidden sm:inline">Scan</span>
               </button>
             </form>
 
@@ -425,23 +426,23 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                     : 'bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300'
                 }`}
               >
-                <CheckCircle2 className={`w-4 h-4 ${scanFlash ? 'text-slate-950 animate-ping' : 'text-amber-500'}`} />
+                <CheckCircle2 className={`w-4 h-4 shrink-0 ${scanFlash ? 'text-slate-950 animate-ping' : 'text-amber-500'}`} />
                 <span>{scanToast}</span>
               </div>
             )}
           </div>
 
           {/* CATEGORIES PILLS (Shown on Catalog mode) */}
-          <div className={`px-2.5 py-1.5 sm:py-2 bg-slate-100/70 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 flex items-center space-x-1.5 overflow-x-auto shrink-0 scrollbar-none ${mobileTab === 'cart' ? 'hidden lg:flex' : 'flex'}`}>
+          <div className={`px-2.5 py-2 bg-slate-100/70 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 ${mobileTab === 'cart' ? 'hidden lg:flex' : 'flex'}`}>
             {categories.map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer ${
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                   selectedCategory === cat
                     ? 'bg-amber-500 text-slate-950 shadow-xs'
-                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {cat === 'Favorites' ? '★ Favorites' : cat}
@@ -450,10 +451,10 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
           </div>
 
           {/* CONTENT AREA: TILES & NUMPAD */}
-          <div className="flex-1 overflow-y-auto p-2 sm:p-3">
+          <div className="flex-1 lg:overflow-y-auto p-2.5 sm:p-3 custom-scrollbar">
             {/* CATALOG TILES VIEW */}
             <div className={mobileTab === 'keypad' ? 'hidden lg:block' : 'block'}>
-              <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-3 gap-2 sm:gap-2.5 auto-rows-max">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-3 gap-2.5 auto-rows-max">
                 {filteredProducts.map((product) => {
                   const defaultVariant = product.variants[0];
                   if (!defaultVariant) return null;
@@ -465,7 +466,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                       key={product.id}
                       type="button"
                       onClick={() => addToPosCart(product, defaultVariant)}
-                      className={`relative p-2.5 sm:p-3 rounded-2xl border text-left flex flex-col justify-between min-h-[96px] sm:h-28 transition-all active:scale-95 cursor-pointer select-none shadow-2xs ${
+                      className={`relative p-3 rounded-2xl border text-left flex flex-col justify-between min-h-[108px] transition-all active:scale-95 cursor-pointer select-none shadow-2xs ${
                         cartQty > 0
                           ? 'bg-amber-500/10 border-amber-500/50 dark:bg-amber-950/30 text-slate-900 dark:text-white ring-2 ring-amber-500/40'
                           : 'bg-white dark:bg-slate-800/90 border-slate-200 dark:border-slate-700/80 hover:border-slate-400 text-slate-900 dark:text-white'
@@ -478,19 +479,19 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                       )}
 
                       <div>
-                        <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block truncate">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block truncate">
                           {product.category}
                         </span>
-                        <h4 className="font-extrabold text-xs text-slate-900 dark:text-slate-100 line-clamp-2 leading-tight mt-0.5">
+                        <h4 className="font-extrabold text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug mt-0.5">
                           {product.name}
                         </h4>
                       </div>
 
-                      <div className="flex items-center justify-between mt-2 pt-1 border-t border-slate-100 dark:border-slate-700/50">
-                        <span className="font-mono font-black text-xs text-amber-600 dark:text-amber-400">
+                      <div className="flex items-center justify-between mt-2.5 pt-1.5 border-t border-slate-100 dark:border-slate-700/50">
+                        <span className="font-mono font-black text-xs sm:text-sm text-amber-600 dark:text-amber-400 ui-number">
                           {formatCurrency(defaultVariant.retailPrice)}
                         </span>
-                        <span className="w-5 h-5 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold text-xs">
+                        <span className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center font-bold text-xs">
                           +
                         </span>
                       </div>
@@ -519,11 +520,11 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                       type="text"
                       value={customItemNote}
                       onChange={(e) => setCustomItemNote(e.target.value)}
-                      className="w-full bg-transparent text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none mb-1 border-b border-slate-200 dark:border-slate-800 pb-1"
+                      className="w-full min-h-[36px] bg-transparent text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none mb-1 border-b border-slate-200 dark:border-slate-800 pb-1"
                     />
                     <div className="text-right">
                       <span className="text-[10px] text-slate-400 block font-bold">Amount</span>
-                      <span className="text-xl font-black font-mono text-amber-600 dark:text-amber-400">
+                      <span className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 ui-number">
                         ${customAmountStr || '0.00'}
                       </span>
                     </div>
@@ -536,7 +537,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                         key={val}
                         type="button"
                         onClick={() => setCustomAmountStr(val)}
-                        className="py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl font-bold text-xs cursor-pointer"
+                        className="min-h-[40px] py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl font-bold text-xs cursor-pointer ui-number"
                       >
                         ${val}
                       </button>
@@ -550,7 +551,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                         key={btn}
                         type="button"
                         onClick={() => handleNumpadKey(btn)}
-                        className="py-3 bg-white dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-extrabold text-sm rounded-xl border border-slate-200 dark:border-slate-700 active:scale-95 transition-all shadow-2xs cursor-pointer"
+                        className="min-h-[48px] py-3 bg-white dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-extrabold text-sm rounded-xl border border-slate-200 dark:border-slate-700 active:scale-95 transition-all shadow-2xs cursor-pointer"
                       >
                         {btn}
                       </button>
@@ -563,7 +564,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                   type="button"
                   onClick={handleAddCustomAmount}
                   disabled={!parseFloat(customAmountStr)}
-                  className="w-full mt-3 py-3 bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 dark:text-slate-950 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md disabled:opacity-40 transition-all cursor-pointer"
+                  className="w-full min-h-[48px] mt-3 py-3 bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 dark:text-slate-950 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md disabled:opacity-40 transition-all cursor-pointer ui-number"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Add Custom Item (${customAmountStr || '0.00'})</span>
@@ -575,12 +576,12 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
 
         {/* RIGHT COLUMN: EXPRESS CHECKOUT & CART PANEL */}
         <div
-          className={`w-full lg:w-80 xl:w-96 flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden shrink-0 ${
+          className={`w-full lg:w-[340px] xl:w-96 flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs lg:overflow-hidden shrink-0 ${
             mobileTab === 'cart' ? 'flex' : 'hidden lg:flex'
           }`}
         >
           {/* Customer Bar */}
-          <div className="p-2.5 sm:p-3 bg-slate-100/80 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+          <div className="p-3 bg-slate-100/80 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 rounded-t-2xl">
             <div className="flex items-center space-x-2 min-w-0">
               <User className="w-4 h-4 text-slate-400 shrink-0" />
               <div className="min-w-0">
@@ -594,7 +595,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
             <button
               type="button"
               onClick={() => setShowCustomerSearch(!showCustomerSearch)}
-              className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-[11px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 cursor-pointer"
+              className="min-h-[40px] px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shrink-0"
             >
               {selectedPosCustomer ? 'Change' : 'Attach'}
             </button>
@@ -602,108 +603,124 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
 
           {/* Quick Customer Search Dropdown */}
           {showCustomerSearch && (
-            <div className="p-2 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 space-y-1.5 max-h-40 overflow-y-auto animate-in slide-in-from-top-2">
+            <div className="p-2 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 space-y-1.5 max-h-44 overflow-y-auto animate-in slide-in-from-top-2">
               <button
+                type="button"
                 onClick={() => { setSelectedPosCustomer(null); setShowCustomerSearch(false); }}
-                className="w-full text-left p-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg"
+                className="w-full min-h-[40px] text-left px-2.5 py-2 text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg"
               >
                 ● Walk-in Retail Guest (Default)
               </button>
               {customers.map((c) => (
                 <button
                   key={c.id}
+                  type="button"
                   onClick={() => { setSelectedPosCustomer(c); setShowCustomerSearch(false); }}
-                  className="w-full text-left p-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 rounded-lg flex items-center justify-between"
+                  className="w-full min-h-[40px] text-left px-2.5 py-2 text-xs font-extrabold text-slate-800 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 rounded-lg flex items-center justify-between"
                 >
-                  <span>{c.name}</span>
-                  <span className="text-[10px] text-slate-400">{c.tier}</span>
+                  <span className="truncate">{c.name}</span>
+                  <span className="text-[10px] text-slate-400 shrink-0 ml-2">{c.tier}</span>
                 </button>
               ))}
             </div>
           )}
 
           {/* CART ITEMS LIST */}
-          <div className="flex-1 overflow-y-auto p-2.5 sm:p-3 space-y-2">
+          <div className="flex-1 min-h-[220px] lg:overflow-y-auto p-3 space-y-2.5 custom-scrollbar">
             {posCart.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400 space-y-2">
+              <div className="h-full min-h-[180px] flex flex-col items-center justify-center text-center p-6 text-slate-400 space-y-2">
                 <ShoppingBag className="w-10 h-10 stroke-1 opacity-40 text-slate-400" />
-                <p className="text-xs font-bold">Register Cart is Empty</p>
-                <p className="text-[11px]">Tap item tiles or use keypad to add sales items.</p>
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">Register Cart is Empty</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Tap item tiles or use keypad to add sales items.</p>
               </div>
             ) : (
-              posCart.map((item) => (
-                <div
-                  key={item.variantId}
-                  className="p-2.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <h5 className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
-                      {item.productName}
-                    </h5>
-                    <p className="text-[10px] text-slate-500 font-mono">
-                      {item.variantName} • {formatCurrency(item.price)}
-                    </p>
-                  </div>
+              posCart.map((item) => {
+                const lineTotal = item.price * item.quantity * (1 - (item.discountPercentage || 0) / 100);
+                return (
+                  <div
+                    key={item.variantId}
+                    className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <h5 className="font-extrabold text-xs sm:text-[13px] text-slate-900 dark:text-white leading-snug line-clamp-2">
+                          {item.productName}
+                        </h5>
+                        <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 font-mono ui-number mt-0.5">
+                          {item.variantName} • {formatCurrency(item.price)}
+                        </p>
+                      </div>
+                      <span className="font-mono font-black text-xs sm:text-sm text-slate-900 dark:text-white ui-number shrink-0">
+                        {formatCurrency(lineTotal)}
+                      </span>
+                    </div>
 
-                  {/* Quantity Controls */}
-                  <div className="flex items-center space-x-1 shrink-0">
-                    <button
-                      onClick={() => updatePosCartItemQty(item.variantId, item.quantity - 1)}
-                      className="w-7 h-7 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold hover:bg-slate-100 cursor-pointer"
-                    >
-                      <Minus className="w-3 h-3" />
-                    </button>
-                    <span className="w-6 text-center font-mono font-black text-xs text-slate-900 dark:text-white">
-                      {item.quantity}
-                    </span>
-                    <button
-                      onClick={() => updatePosCartItemQty(item.variantId, item.quantity + 1)}
-                      className="w-7 h-7 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold hover:bg-slate-100 cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
+                    {/* Quantity Controls */}
+                    <div className="flex items-center justify-end gap-1.5 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70">
+                      <button
+                        type="button"
+                        onClick={() => updatePosCartItemQty(item.variantId, item.quantity - 1)}
+                        className="w-9 h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center font-bold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        aria-label={`Decrease quantity for ${item.productName}`}
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-6 text-center font-mono font-black text-xs text-slate-900 dark:text-white ui-number">
+                        {item.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updatePosCartItemQty(item.variantId, item.quantity + 1)}
+                        className="w-9 h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center font-bold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        aria-label={`Increase quantity for ${item.productName}`}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
 
-                    <button
-                      onClick={() => removeFromPosCart(item.variantId)}
-                      className="w-7 h-7 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center justify-center cursor-pointer ml-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => removeFromPosCart(item.variantId)}
+                        className="w-9 h-9 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center justify-center cursor-pointer ml-1"
+                        aria-label={`Remove ${item.productName}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
           {/* CART TOTALS & EXPRESS CHECKOUT BUTTONS */}
-          <div className="p-3 sm:p-3.5 bg-slate-900 text-white shrink-0 space-y-2.5 sm:space-y-3">
+          <div className="p-3.5 bg-slate-900 text-white shrink-0 space-y-3 rounded-b-2xl">
             {/* Totals Summary */}
             <div className="space-y-1 font-mono text-xs border-b border-slate-800 pb-2">
               <div className="flex justify-between text-slate-400">
                 <span>Subtotal ({totalItemCount} items):</span>
-                <span>{formatCurrency(subtotal)}</span>
+                <span className="ui-number">{formatCurrency(subtotal)}</span>
               </div>
               <div className="flex justify-between text-slate-400">
                 <span>Tax (10%):</span>
-                <span>{formatCurrency(tax)}</span>
+                <span className="ui-number">{formatCurrency(tax)}</span>
               </div>
               <div className="flex justify-between text-sm sm:text-base font-black text-amber-400 pt-1">
                 <span className="font-sans uppercase tracking-tight">TOTAL DUE:</span>
-                <span>{formatCurrency(total)}</span>
+                <span className="ui-number">{formatCurrency(total)}</span>
               </div>
             </div>
 
             {/* ONE-TAP EXPRESS CASH TENDER KEYS */}
             <div>
-              <span className="text-[10px] text-slate-400 uppercase font-black tracking-wider block mb-1">
+              <span className="text-[10px] text-slate-400 uppercase font-black tracking-wider block mb-1.5">
                 Fast Cash Tender Options
               </span>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <button
                   type="button"
                   disabled={posCart.length === 0 || isProcessingExpress}
                   onClick={() => handleExpressCheckout('Cash', total)}
-                  className="py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 rounded-xl text-[11px] sm:text-xs font-black transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
+                  className="min-h-[44px] py-2 px-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 rounded-xl text-xs font-black transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
                 >
                   Exact Cash
                 </button>
@@ -714,7 +731,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                     type="button"
                     disabled={posCart.length === 0 || isProcessingExpress || total > amt}
                     onClick={() => handleExpressCheckout('Cash', amt)}
-                    className="py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white rounded-xl text-[11px] sm:text-xs font-black transition-all active:scale-95 disabled:opacity-30 cursor-pointer"
+                    className="min-h-[44px] py-2 px-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white rounded-xl text-xs font-black transition-all active:scale-95 disabled:opacity-30 cursor-pointer ui-number"
                   >
                     ${amt} Cash
                   </button>
@@ -728,9 +745,9 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 type="button"
                 disabled={posCart.length === 0 || isProcessingExpress}
                 onClick={() => handleExpressCheckout('Credit Card')}
-                className="py-2.5 sm:py-3 bg-sky-600 hover:bg-sky-500 text-white rounded-xl sm:rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
+                className="min-h-[48px] py-3 bg-sky-600 hover:bg-sky-500 text-white rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
               >
-                <CreditCard className="w-4 h-4" />
+                <CreditCard className="w-4 h-4 shrink-0" />
                 <span>Card / Tap</span>
               </button>
 
@@ -738,9 +755,9 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 type="button"
                 disabled={posCart.length === 0 || isProcessingExpress}
                 onClick={() => handleExpressCheckout('Cash', total)}
-                className="py-2.5 sm:py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-xl sm:rounded-2xl flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
+                className="min-h-[48px] py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-2xl flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
               >
-                <Banknote className="w-4 h-4" />
+                <Banknote className="w-4 h-4 shrink-0" />
                 <span>Express Cash</span>
               </button>
             </div>
@@ -748,8 +765,9 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
             {/* Clear Cart */}
             {posCart.length > 0 && (
               <button
+                type="button"
                 onClick={clearPosCart}
-                className="w-full text-center text-[10px] text-slate-400 hover:text-rose-400 font-bold uppercase tracking-wider cursor-pointer"
+                className="w-full min-h-[40px] text-center text-xs text-slate-400 hover:text-rose-400 font-bold uppercase tracking-wider cursor-pointer rounded-xl hover:bg-slate-800/70 transition-colors"
               >
                 Clear Cart
               </button>
@@ -760,17 +778,17 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
 
       {/* 4. MOBILE FLOATING EXPRESS CHECKOUT BOTTOM BAR (When on Tiles or Keypad tab with items) */}
       {mobileTab !== 'cart' && posCart.length > 0 && (
-        <div className="lg:hidden bg-slate-900 border-t border-slate-800 p-2.5 flex items-center justify-between gap-2 shadow-2xl shrink-0 animate-in slide-in-from-bottom-2">
-          <div>
+        <div className="sticky bottom-20 lg:hidden z-20 mx-2 mb-2 bg-slate-900 border border-slate-700 rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xl shrink-0">
+          <div className="min-w-0">
             <span className="text-[10px] text-slate-400 font-bold uppercase block">Current Total</span>
-            <span className="text-sm font-black text-amber-400 font-mono">
+            <span className="text-sm font-black text-amber-400 font-mono ui-number truncate block">
               {totalItemCount} items • {formatCurrency(total)}
             </span>
           </div>
           <button
             type="button"
             onClick={() => setMobileTab('cart')}
-            className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-lg active:scale-95 cursor-pointer"
+            className="min-h-[44px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-lg active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
           >
             <span>Express Pay</span>
             <ArrowRight className="w-4 h-4" />
@@ -795,7 +813,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
             </div>
 
             {/* Change Due Highlight Box */}
-            <div className="p-3.5 sm:p-4 bg-slate-800/80 border border-slate-700 rounded-2xl space-y-2 font-mono">
+            <div className="p-3.5 sm:p-4 bg-slate-800/80 border border-slate-700 rounded-2xl space-y-2 font-mono ui-number">
               <div className="flex justify-between text-slate-400 text-xs">
                 <span>Total Charge:</span>
                 <span>{formatCurrency(completedOrder.totalAmount)}</span>
@@ -810,11 +828,11 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => onOpenReceipt(completedOrder)}
-                className="py-2.5 sm:py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-2xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer border border-slate-700"
+                className="min-h-[44px] py-2.5 sm:py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-2xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer border border-slate-700"
               >
                 <Receipt className="w-4 h-4" />
                 <span>Print Receipt</span>
@@ -827,7 +845,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                   setLastChangeDue(null);
                   setLastTendered(null);
                 }}
-                className="py-2.5 sm:py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                className="min-h-[44px] py-2.5 sm:py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
               >
                 <ArrowRight className="w-4 h-4" />
                 <span>Next Customer</span>

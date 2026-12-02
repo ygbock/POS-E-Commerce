@@ -35,6 +35,7 @@ import {
   WifiOff,
   RefreshCw,
   AlertCircle,
+  Package,
 } from 'lucide-react';
 import { useCommerce } from '../../context/CommerceContext';
 import { Product, PaymentMethod, PaymentRecord, Order, Customer, CartItem } from '../../types';
@@ -126,7 +127,12 @@ export const PosTerminal: React.FC = () => {
   const [returnRefundMethod, setReturnRefundMethod] = useState<'Cash' | 'Credit Card' | 'Mobile Money'>('Cash');
   const [returnSubmitting, setReturnSubmitting] = useState(false);
 
-  const categories = ['All', 'Electronics', 'Home & Kitchen', 'Food & Beverage', 'Apparel'];
+  const categories = React.useMemo(() => {
+    const dynamicCats = Array.from(
+      new Set(products.filter((p) => p.status === 'active' && p.category).map((p) => p.category))
+    );
+    return ['All', ...dynamicCats];
+  }, [products]);
 
   const [networkState, setNetworkState] = useState<NetworkState>('online');
   const [pendingCount, setPendingCount] = useState<number>(0);
@@ -466,7 +472,7 @@ export const PosTerminal: React.FC = () => {
 
   if (posMode === 'quick_sale') {
     return (
-      <div className="h-[calc(100vh-100px)] min-h-[500px]">
+      <div className="min-h-[calc(100dvh-10.5rem)] lg:min-h-[620px] lg:h-[calc(100vh-9.5rem)]">
         <QuickSaleView
           onSwitchToStandard={() => setPosMode('standard')}
           onOpenReceipt={(order) => setCompletedOrder(order)}
@@ -481,116 +487,123 @@ export const PosTerminal: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col h-[calc(100vh-100px)] min-h-[640px] space-y-3 lg:space-y-4 pb-2">
+    <div className="flex flex-col min-h-[calc(100dvh-10.5rem)] space-y-3 lg:space-y-4">
       
       {/* 1. TOP RESPONSIVE HEADER & REGISTER CONTROLS */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
-        
-        {/* Branch & Register Status Info */}
-        <div className="flex items-center space-x-3">
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold">
-            <Store className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center space-x-2">
-              <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white tracking-tight">
-                POS Register #01
-              </h2>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                posShift.status === 'Open'
-                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                  : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-              }`}>
-                ● {posShift.status} Shift
-              </span>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col gap-3 shrink-0">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          {/* Branch & Register Status Info */}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold shrink-0">
+              <Store className="w-5 h-5" />
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Location: <strong className="text-slate-800 dark:text-slate-200">{currentLocation.name}</strong> • Cashier: <strong className="text-slate-800 dark:text-slate-200">{posShift.cashierName}</strong>
-            </p>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white tracking-tight">
+                  POS Register #01
+                </h2>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${
+                  posShift.status === 'Open'
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                    : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                }`}>
+                  ● {posShift.status} Shift
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                Location: <strong className="text-slate-800 dark:text-slate-200">{currentLocation.name}</strong> • Cashier: <strong className="text-slate-800 dark:text-slate-200">{posShift.cashierName}</strong>
+              </p>
+            </div>
+          </div>
+
+          {/* Offline / Synchronization Status Indicator */}
+          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs shrink-0">
+            <div className="flex items-center gap-2">
+              {isMockOffline ? (
+                <span className="flex items-center text-amber-600 dark:text-amber-400 font-bold gap-1.5">
+                  <WifiOff className="w-4 h-4 animate-pulse shrink-0" />
+                  <span>Simulated Offline</span>
+                </span>
+              ) : networkState === 'offline' ? (
+                <span className="flex items-center text-rose-600 dark:text-rose-400 font-bold gap-1.5">
+                  <WifiOff className="w-4 h-4 animate-pulse shrink-0" />
+                  <span>Offline</span>
+                </span>
+              ) : networkState === 'syncing' ? (
+                <span className="flex items-center text-sky-600 dark:text-sky-400 font-bold gap-1.5 animate-pulse">
+                  <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                  <span className="ui-number">Syncing ({pendingCount} pending)</span>
+                </span>
+              ) : networkState === 'synced' ? (
+                <span className="flex items-center text-emerald-600 dark:text-emerald-400 font-bold gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>Synced</span>
+                </span>
+              ) : networkState === 'sync_failed' ? (
+                <span className="flex items-center text-amber-600 dark:text-amber-400 font-bold gap-1.5 animate-pulse">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span className="ui-number">Sync Failed ({pendingCount} pending)</span>
+                </span>
+              ) : (
+                <span className="flex items-center text-emerald-600 dark:text-emerald-400 font-bold gap-1.5">
+                  <Wifi className="w-4 h-4 shrink-0" />
+                  <span>Online</span>
+                </span>
+              )}
+
+              {pendingCount > 0 && networkState !== 'syncing' && networkState !== 'offline' && (
+                <button
+                  type="button"
+                  onClick={() => syncService.sync()}
+                  className="px-2.5 py-1 bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-bold rounded-lg transition-all cursor-pointer"
+                >
+                  Sync Now
+                </button>
+              )}
+            </div>
+
+            <label className="pl-2.5 border-l border-slate-200 dark:border-slate-700 flex items-center gap-2 cursor-pointer select-none min-h-[28px]">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Simulate Offline</span>
+              <input
+                type="checkbox"
+                checked={isMockOffline}
+                onChange={(e) => {
+                  const val = e.target.checked;
+                  setIsMockOffline(val);
+                  syncService.setMockOffline(val);
+                }}
+                className="w-4 h-4 rounded bg-slate-200 border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
+              />
+            </label>
           </div>
         </div>
 
-        {/* Offline / Synchronization Status Indicator */}
-        <div className="flex flex-wrap items-center gap-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs">
-          {isMockOffline ? (
-            <span className="flex items-center text-amber-600 dark:text-amber-400 font-bold gap-1.5">
-              <WifiOff className="w-4 h-4 animate-pulse" />
-              <span>Simulated Offline</span>
-            </span>
-          ) : networkState === 'offline' ? (
-            <span className="flex items-center text-rose-600 dark:text-rose-400 font-bold gap-1.5">
-              <WifiOff className="w-4 h-4 animate-pulse" />
-              <span>Offline</span>
-            </span>
-          ) : networkState === 'syncing' ? (
-            <span className="flex items-center text-sky-600 dark:text-sky-400 font-bold gap-1.5 animate-pulse">
-              <RefreshCw className="w-4 h-4 animate-spin" />
-              <span>Syncing ({pendingCount} pending)</span>
-            </span>
-          ) : networkState === 'synced' ? (
-            <span className="flex items-center text-emerald-600 dark:text-emerald-400 font-bold gap-1.5">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Synced</span>
-            </span>
-          ) : networkState === 'sync_failed' ? (
-            <span className="flex items-center text-amber-600 dark:text-amber-400 font-bold gap-1.5 animate-pulse">
-              <ShieldAlert className="w-4 h-4" />
-              <span>Sync Failed ({pendingCount} pending)</span>
-            </span>
-          ) : (
-            <span className="flex items-center text-emerald-600 dark:text-emerald-400 font-bold gap-1.5">
-              <Wifi className="w-4 h-4" />
-              <span>Online</span>
-            </span>
-          )}
-
-          {pendingCount > 0 && networkState !== 'syncing' && networkState !== 'offline' && (
-            <button
-              onClick={() => syncService.sync()}
-              className="px-2 py-0.5 bg-sky-500 hover:bg-sky-400 text-white text-[10px] font-bold rounded-md transition-all cursor-pointer"
-            >
-              Sync Now
-            </button>
-          )}
-
-          <div className="pl-3 border-l border-slate-200 dark:border-slate-700 flex items-center space-x-1.5">
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">Simulate Offline</span>
-            <input
-              type="checkbox"
-              checked={isMockOffline}
-              onChange={(e) => {
-                const val = e.target.checked;
-                setIsMockOffline(val);
-                syncService.setMockOffline(val);
-              }}
-              className="w-3.5 h-3.5 rounded bg-slate-200 border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
-            />
-          </div>
-        </div>
-
-        {/* Action Controls - Quick Sale Mode restricted to Mobile and Tablet viewports (< 1280px / xl:hidden) */}
-        <div className="flex items-center space-x-2">
+        {/* Action Controls - Responsive Grid on Mobile, Wrapping Flex Row on Tablet & Desktop */}
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setPosMode('quick_sale')}
-            className="xl:hidden px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer min-h-[38px]"
+            className="xl:hidden px-3.5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer min-h-[44px] whitespace-nowrap"
             title="Tablet & Mobile Quick Sale Mode for fast line-busting"
           >
-            <Zap className="w-3.5 h-3.5 fill-slate-950" />
+            <Zap className="w-4 h-4 fill-slate-950 shrink-0" />
             <span className="hidden sm:inline">Tablet Quick Sale</span>
             <span className="sm:hidden">Quick Sale</span>
           </button>
+
           {heldCarts.length > 0 && (
             <button
+              type="button"
               onClick={() => setShowHeldModal(true)}
-              className="px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
+              className="px-3.5 py-2.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] whitespace-nowrap ui-number"
             >
-              <Play className="w-3.5 h-3.5" />
+              <Play className="w-4 h-4 shrink-0" />
               <span>Held Carts ({heldCarts.length})</span>
             </button>
           )}
 
           <button
+            type="button"
             onClick={() => {
               const targetOrder = completedOrder || orders.find(o => o.source === 'POS') || orders[0] || {
                 id: 'ORD-DEMO-99',
@@ -649,37 +662,41 @@ export const PosTerminal: React.FC = () => {
               };
               setCompletedOrder(targetOrder as Order);
             }}
-            className="px-3 py-2 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
+            className="px-3.5 py-2.5 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] whitespace-nowrap"
             title="Design & test thermal receipt templates and QR code printing"
           >
-            <Receipt className="w-3.5 h-3.5 text-indigo-500" />
+            <Receipt className="w-4 h-4 text-indigo-500 shrink-0" />
             <span className="hidden sm:inline">Receipt Studio & QR</span>
             <span className="sm:hidden">Receipts</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setShowCashMovementModal(true)}
-            className="px-3 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
+            className="px-3.5 py-2.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] whitespace-nowrap"
             title="Record Cash In or Cash Out movements from the register drawer"
           >
-            <Banknote className="w-3.5 h-3.5 text-emerald-500" />
+            <Banknote className="w-4 h-4 text-emerald-500 shrink-0" />
             <span className="hidden sm:inline">Cash In / Out</span>
-            <span className="sm:hidden">Cash Mov</span>
+            <span className="sm:hidden">Cash In/Out</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setShowReturnModal(true)}
-            className="px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
+            className="px-3.5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] whitespace-nowrap"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-amber-500" />
-            <span className="hidden xs:inline">Process Return</span>
+            <RotateCcw className="w-4 h-4 text-amber-500 shrink-0" />
+            <span className="hidden sm:inline">Process Return</span>
+            <span className="sm:hidden">Returns</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setShowShiftModal(true)}
-            className="px-3 py-2 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
+            className="px-3.5 py-2.5 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] whitespace-nowrap"
           >
-            <Calculator className="w-3.5 h-3.5" />
+            <Calculator className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">Shift & Reconciliation</span>
             <span className="sm:hidden">Reconcile</span>
           </button>
@@ -687,31 +704,35 @@ export const PosTerminal: React.FC = () => {
       </div>
 
       {/* 2. MOBILE & TABLET VIEW TOGGLE TABS (Visible only below lg breakpoint) */}
-      <div className="flex lg:hidden bg-slate-200/70 dark:bg-slate-800 p-1 rounded-2xl border border-slate-300/60 dark:border-slate-700 shrink-0">
+      <div className="grid grid-cols-2 lg:hidden bg-slate-200/70 dark:bg-slate-800 p-1 rounded-2xl border border-slate-300/60 dark:border-slate-700 gap-1 shrink-0">
         <button
+          type="button"
           onClick={() => setMobileTab('catalog')}
-          className={`flex-1 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 min-w-0 ${
             mobileTab === 'catalog'
               ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
               : 'text-slate-600 dark:text-slate-400'
           }`}
         >
-          <ShoppingBag className="w-4 h-4" />
-          <span>Product Catalog & Scanner</span>
+          <ShoppingBag className="w-4 h-4 shrink-0" />
+          <span className="truncate sm:hidden">Catalog & Scan</span>
+          <span className="truncate hidden sm:inline">Product Catalog & Scanner</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setMobileTab('cart')}
-          className={`flex-1 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 relative ${
+          className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 min-w-0 relative ${
             mobileTab === 'cart'
               ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
               : 'text-slate-600 dark:text-slate-400'
           }`}
         >
-          <Receipt className="w-4 h-4" />
-          <span>Register Cart</span>
+          <Receipt className="w-4 h-4 shrink-0" />
+          <span className="truncate sm:hidden">Cart</span>
+          <span className="truncate hidden sm:inline">Register Cart</span>
           {cartTotalItemCount > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-black">
+            <span className="px-2 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-black whitespace-nowrap ui-number shrink-0">
               {cartTotalItemCount} • {formatCurrency(cartTotal)}
             </span>
           )}
@@ -719,11 +740,11 @@ export const PosTerminal: React.FC = () => {
       </div>
 
       {/* 3. DUAL-PANEL REGISTER WORKSPACE */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-4 min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row gap-3 sm:gap-4 min-h-0 lg:min-h-[620px] lg:h-[calc(100vh-14.5rem)] lg:overflow-hidden">
         
         {/* LEFT PANEL: BARCODE SCANNER & PRODUCT CATALOG */}
         <div
-          className={`flex-1 flex flex-col bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-xs overflow-hidden ${
+          className={`flex-1 min-w-0 flex-col bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 p-3.5 sm:p-5 shadow-xs lg:overflow-hidden ${
             mobileTab === 'cart' ? 'hidden lg:flex' : 'flex'
           }`}
         >
@@ -734,33 +755,34 @@ export const PosTerminal: React.FC = () => {
               <div className="absolute -inset-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500 rounded-2xl opacity-90 blur-sm animate-pulse z-0 pointer-events-none" />
             )}
             <form onSubmit={handleBarcodeSubmit} className="relative flex items-center z-10">
-              <Search className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 transition-colors ${scanFlash ? 'text-emerald-500 font-bold' : 'text-sky-500'}`} />
+              <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 transition-colors ${scanFlash ? 'text-emerald-500 font-bold' : 'text-sky-500'}`} />
               <input
                 id="input-pos-unified-search"
                 type="text"
                 placeholder="Search catalog or scan barcode / SKU / order #..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className={`w-full border rounded-xl py-2 sm:py-2.5 pl-9 pr-28 text-xs font-bold placeholder:text-slate-400 focus:outline-none shadow-xs transition-all duration-200 ${
+                className={`w-full min-h-[44px] border rounded-xl py-2.5 pl-10 pr-28 text-xs sm:text-sm font-semibold placeholder:text-slate-400 focus:outline-none shadow-xs transition-all duration-200 ${
                   scanFlash
                     ? 'bg-emerald-50 dark:bg-emerald-950/80 border-emerald-500 text-emerald-900 dark:text-emerald-100 ring-4 ring-emerald-500/50 shadow-[0_0_25px_rgba(16,185,129,0.45)] scale-[1.01]'
-                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:border-sky-500 focus:bg-white dark:focus:bg-slate-850'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:border-sky-500 focus:bg-white dark:focus:bg-slate-800'
                 }`}
               />
               {searchTerm && (
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
-                  className="absolute right-24 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+                  className="absolute right-22 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  aria-label="Clear search"
                   title="Clear search"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setShowScannerModal(true)}
-                className={`absolute right-1.5 top-1/2 -translate-y-1/2 px-3 py-1 text-white rounded-lg text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-xs ${
+                className={`absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] px-3 text-white rounded-lg text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-xs ${
                   scanFlash
                     ? 'bg-emerald-500 text-slate-950 shadow-[0_0_12px_rgba(16,185,129,0.6)] scale-105'
                     : 'bg-sky-600 hover:bg-sky-500'
@@ -776,133 +798,193 @@ export const PosTerminal: React.FC = () => {
           {/* Barcode Feedback Toast Banner */}
           {scanToast && (
             <div
-              className={`my-2 p-2 rounded-xl text-xs font-black text-center flex items-center justify-center gap-2 transition-all duration-200 shrink-0 shadow-sm ${
+              className={`my-2 p-2.5 rounded-xl text-xs font-black text-center flex items-center justify-center gap-2 transition-all duration-200 shrink-0 shadow-sm ${
                 scanFlash
                   ? 'bg-emerald-500 text-slate-950 border-2 border-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.5)] scale-102 animate-bounce'
                   : 'bg-sky-500/10 border border-sky-500/30 text-sky-600 dark:text-sky-400'
               }`}
             >
-              <CheckCircle2 className={`w-4 h-4 ${scanFlash ? 'text-slate-950' : 'text-sky-500'}`} />
+              <CheckCircle2 className={`w-4 h-4 shrink-0 ${scanFlash ? 'text-slate-950' : 'text-sky-500'}`} />
               <span>{scanToast}</span>
             </div>
           )}
 
-          {/* Category Chips Bar */}
-          <div className="flex items-center space-x-2 py-2.5 overflow-x-auto custom-scrollbar shrink-0 scrollbar-none">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  selectedCategory === cat
-                    ? 'bg-sky-600 text-white shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-750'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+          {/* Category Chips Bar + Count */}
+          <div className="flex items-center justify-between gap-2 py-2.5 shrink-0">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0 flex-1">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                    selectedCategory === cat
+                      ? 'bg-sky-600 text-white shadow-xs'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+            <span className="hidden sm:inline-block text-[11px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 ui-number">
+              {filteredProducts.length} items
+            </span>
           </div>
 
           {/* Product Cards Grid */}
-          <div className="flex-1 overflow-y-auto pr-1 pt-1 grid grid-cols-2 xs:grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5 sm:gap-3.5 custom-scrollbar">
-            {filteredProducts.map((product) => {
-              const hasMultipleVariants = product.variants.length > 1;
-              const primaryVariant = product.variants[0];
-              const localStock = getLocationStockForVariant(primaryVariant, currentLocationId);
-              const priceToDisplay =
-                selectedPosCustomer?.tier === 'VIP'
-                  ? primaryVariant.memberPrice || primaryVariant.retailPrice
-                  : primaryVariant.retailPrice;
-
-              return (
-                <div
-                  key={product.id}
-                  onClick={() => handleProductCardClick(product)}
-                  className="bg-white dark:bg-slate-850 hover:bg-slate-50/80 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-750 rounded-2xl p-3 flex flex-col justify-between cursor-pointer transition-all hover:shadow-md hover:border-sky-500/40 group text-left"
-                >
-                  <div>
-                    <div className="aspect-square sm:aspect-video w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-900 mb-2 relative border border-slate-100 dark:border-slate-800">
-                      <img
-                        src={product.images[0]}
-                        alt={product.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                      <div className="absolute top-1.5 right-1.5">
-                        <span
-                          className={`text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded-md shadow-xs border ${
-                            localStock > 5
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                              : localStock > 0
-                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                          }`}
-                        >
-                          {localStock} in store
-                        </span>
-                      </div>
-                    </div>
-
-                    <p className="text-[9px] uppercase font-bold text-sky-600 dark:text-sky-400 tracking-wider truncate">
-                      {product.brand}
-                    </p>
-                    <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
-                      {product.name}
-                    </h4>
-                  </div>
-
-                  <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <div>
-                      <span className="text-xs sm:text-sm font-black font-mono text-slate-900 dark:text-white">
-                        {formatCurrency(priceToDisplay)}
-                      </span>
-                      {hasMultipleVariants && (
-                        <span className="text-[9px] text-slate-500 dark:text-slate-400 block font-semibold">
-                          {product.variants.length} options
-                        </span>
-                      )}
-                    </div>
-                    <div className="w-7 h-7 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 group-hover:bg-sky-600 group-hover:text-white flex items-center justify-center transition-all">
-                      <Plus className="w-4 h-4" />
-                    </div>
-                  </div>
+          <div className="flex-1 min-h-[320px] lg:overflow-y-auto lg:pr-1 pt-1 custom-scrollbar">
+            {filteredProducts.length === 0 ? (
+              <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 space-y-2.5">
+                <Package className="w-10 h-10 text-slate-300 dark:text-slate-600 stroke-1.5" />
+                <div>
+                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No matching products found</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Try clearing your search query or switching back to all categories.
+                  </p>
                 </div>
-              );
-            })}
+                {(searchTerm || selectedCategory !== 'All') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setSelectedCategory('All');
+                    }}
+                    className="min-h-[40px] px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Show All Items
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 auto-rows-max pb-2">
+                {filteredProducts.map((product) => {
+                  const hasMultipleVariants = product.variants.length > 1;
+                  const primaryVariant = product.variants[0];
+                  if (!primaryVariant) return null;
+                  const localStock = getLocationStockForVariant(primaryVariant, currentLocationId);
+                  const priceToDisplay =
+                    selectedPosCustomer?.tier === 'VIP'
+                      ? primaryVariant.memberPrice || primaryVariant.retailPrice
+                      : primaryVariant.retailPrice;
+                  const imageSrc = product.images?.[0];
+
+                  return (
+                    <button
+                      key={product.id}
+                      type="button"
+                      onClick={() => handleProductCardClick(product)}
+                      className="bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 flex flex-col justify-between cursor-pointer transition-all hover:shadow-md hover:border-sky-500/50 active:scale-[0.98] group text-left shadow-2xs"
+                    >
+                      <div className="w-full space-y-2">
+                        <div className="aspect-[4/3] sm:aspect-[16/10] w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-900 relative border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-center">
+                          {imageSrc ? (
+                            <img
+                              src={imageSrc}
+                              alt={product.name}
+                              referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                              }}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                          ) : (
+                            <Package className="w-8 h-8 text-slate-300 dark:text-slate-600" />
+                          )}
+                        </div>
+
+                        <p className="text-[10px] uppercase font-bold text-sky-600 dark:text-sky-400 tracking-wider truncate">
+                          {product.brand || product.category}
+                        </p>
+
+                        <h4 className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
+                          {product.name}
+                        </h4>
+
+                        <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5">
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border whitespace-nowrap ui-number ${
+                              localStock > 5
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                : localStock > 0
+                                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                                : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                            }`}
+                          >
+                            {localStock} in stock
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
+                            {hasMultipleVariants ? `${product.variants.length} options` : primaryVariant.sku}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="w-full mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-2">
+                        <span className="text-sm font-black font-mono text-slate-900 dark:text-white ui-number truncate">
+                          {formatCurrency(priceToDisplay)}
+                        </span>
+                        <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 group-hover:bg-sky-600 group-hover:text-white flex items-center justify-center transition-all shrink-0">
+                          <Plus className="w-4 h-4" />
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
+
+          {/* Sticky Mobile & Tablet Checkout CTA Bar while browsing catalog */}
+          {posCart.length > 0 && (
+            <div className="sticky bottom-20 lg:hidden z-20 mt-3 bg-slate-900 dark:bg-slate-800 text-white rounded-2xl p-3 border border-slate-700/80 shadow-xl flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-wider font-bold text-slate-400">Active Cart Total</p>
+                <p className="text-sm font-black text-white ui-number truncate">
+                  {cartTotalItemCount} item(s) • <span className="text-sky-400 font-mono">{formatCurrency(cartTotal)}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileTab('cart')}
+                className="min-h-[44px] px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>Review & Pay</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* RIGHT PANEL: REGISTER CART & CHECKOUT TENDER */}
         <div
-          className={`w-full lg:w-96 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex flex-col justify-between overflow-hidden ${
+          className={`w-full lg:w-[350px] xl:w-[400px] shrink-0 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 p-3.5 sm:p-5 shadow-xs flex-col justify-between lg:overflow-hidden ${
             mobileTab === 'catalog' ? 'hidden lg:flex' : 'flex'
           }`}
         >
           <div className="flex-1 flex flex-col min-h-0">
             {/* Cart Header & Customer Selector */}
             <div className="pb-3 border-b border-slate-100 dark:border-slate-800 space-y-2.5 shrink-0">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <div className="w-8 h-8 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold shrink-0">
                     <Receipt className="w-4 h-4" />
                   </div>
-                  <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight">Active Register Cart</h3>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">{cartTotalItemCount} item(s) selected</p>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight truncate">Active Register Cart</h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 ui-number">{cartTotalItemCount} item(s) selected</p>
                   </div>
                 </div>
 
                 {posCart.length > 0 && (
                   <button
+                    type="button"
                     onClick={() => {
                       const note = prompt('Enter a note for held cart (optional):') || undefined;
                       holdCurrentPosCart(note);
                     }}
-                    className="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
+                    className="min-h-[38px] px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
                   >
-                    <Pause className="w-3 h-3" />
+                    <Pause className="w-3.5 h-3.5" />
                     <span>Hold</span>
                   </button>
                 )}
@@ -910,7 +992,7 @@ export const PosTerminal: React.FC = () => {
 
               {/* Customer Attachment Select */}
               <div className="flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <User className="w-4 h-4 text-slate-400 shrink-0" />
                 <select
                   id="select-pos-customer"
                   aria-label="Attach Customer"
@@ -919,7 +1001,7 @@ export const PosTerminal: React.FC = () => {
                     const cust = customers.find((c) => c.id === e.target.value) || null;
                     setSelectedPosCustomer(cust);
                   }}
-                  className="flex-1 min-w-0 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white rounded-xl py-1.5 px-2 focus:outline-none focus:border-sky-500 font-medium truncate"
+                  className="flex-1 min-w-0 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white rounded-xl py-2 px-2.5 focus:outline-none focus:border-sky-500 font-medium truncate"
                 >
                   <option value="">Walk-in Retail Customer</option>
                   {customers.map((c) => (
@@ -933,26 +1015,28 @@ export const PosTerminal: React.FC = () => {
                   type="button"
                   id="btn-pos-quick-add-customer"
                   onClick={() => setShowAddCustomerModal(true)}
-                  className="px-2.5 py-1.5 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30 rounded-xl text-xs font-extrabold flex items-center gap-1 transition-all cursor-pointer shrink-0"
+                  className="min-h-[44px] px-3 py-2 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30 rounded-xl text-xs font-extrabold flex items-center gap-1 transition-all cursor-pointer shrink-0 whitespace-nowrap"
                   title="Quick Add New Customer"
                 >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline text-[11px]">+ New</span>
+                  <UserPlus className="w-4 h-4" />
+                  <span>+ New</span>
                 </button>
 
                 {selectedPosCustomer && (
                   <button
+                    type="button"
                     onClick={() => setSelectedPosCustomer(null)}
-                    className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
+                    className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                    aria-label="Remove attached customer"
                     title="Remove attached customer"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4" />
                   </button>
                 )}
               </div>
 
               {selectedPosCustomer && (
-                <div className="p-2 bg-sky-500/10 border border-sky-500/20 rounded-xl text-[11px] text-sky-700 dark:text-sky-300 flex justify-between font-bold">
+                <div className="p-2.5 bg-sky-500/10 border border-sky-500/20 rounded-xl text-[11px] text-sky-700 dark:text-sky-300 flex flex-wrap justify-between gap-2 font-bold ui-number">
                   <span>Tier: <strong>{selectedPosCustomer.tier}</strong></span>
                   <span>Points: <strong>{selectedPosCustomer.loyaltyPoints}</strong></span>
                   <span>Credit: <strong>{formatCurrency(selectedPosCustomer.storeCreditBalance)}</strong></span>
@@ -961,32 +1045,65 @@ export const PosTerminal: React.FC = () => {
             </div>
 
             {/* Cart Items Scrollable List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 py-2 custom-scrollbar">
+            <div className="flex-1 min-h-[220px] lg:overflow-y-auto space-y-2.5 py-2.5 lg:pr-1 custom-scrollbar">
               {posCart.length === 0 ? (
-                <div className="py-12 text-center text-slate-400 text-xs space-y-2">
+                <div className="h-full min-h-[200px] flex flex-col items-center justify-center py-8 text-center text-slate-400 text-xs space-y-2">
                   <Receipt className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-700 stroke-1" />
-                  <p className="font-bold text-slate-600 dark:text-slate-400">Register cart is empty</p>
-                  <p className="text-[11px] text-slate-400 dark:text-slate-500">Scan product barcodes or click items from the catalog</p>
+                  <p className="font-bold text-slate-600 dark:text-slate-300">Register cart is empty</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-[220px]">
+                    Scan product barcodes or tap items from the catalog on the left
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setMobileTab('catalog')}
+                    className="lg:hidden mt-3 min-h-[44px] px-4 py-2 bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/30 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ShoppingBag className="w-4 h-4" />
+                    <span>Browse Catalog</span>
+                  </button>
                 </div>
               ) : (
                 posCart.map((item) => {
                   const lineTotal = item.price * item.quantity * (1 - (item.discountPercentage || 0) / 100);
+                  const rawLineTotal = item.price * item.quantity;
                   return (
-                    <div key={item.variantId} className="py-2.5 flex items-start justify-between text-xs gap-2">
-                      <div className="flex-1 min-w-0">
-                        <p className="font-bold text-slate-900 dark:text-white truncate">{item.productName}</p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                          {item.variantName} • {formatCurrency(item.price)}
-                        </p>
+                    <div
+                      key={item.variantId}
+                      className="p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/90 dark:border-slate-700/80 space-y-2.5 text-xs"
+                    >
+                      {/* Row 1: Full Item Name, Variant/Unit Price, and Line Total */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white leading-snug line-clamp-2">
+                            {item.productName}
+                          </p>
+                          <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 mt-0.5 ui-number">
+                            {item.variantName} • <span className="font-mono font-semibold">{formatCurrency(item.price)}</span> / {item.unit || 'ea'}
+                          </p>
+                        </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-black font-mono text-slate-900 dark:text-white ui-number">
+                            {formatCurrency(lineTotal)}
+                          </p>
+                          {Boolean(item.discountPercentage) && (
+                            <p className="text-[10px] font-mono text-slate-400 line-through ui-number">
+                              {formatCurrency(rawLineTotal)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Row 2: Price/Discount Override + Quantity Stepper & Delete */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           <button
                             type="button"
                             onClick={() => setSelectedOverrideItem(item)}
-                            className="text-[10px] bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-lg flex items-center gap-1 font-bold cursor-pointer transition-colors"
+                            className="min-h-[36px] text-[11px] bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 font-bold cursor-pointer transition-colors"
                             title="Edit Unit Price or Line Discount"
                           >
-                            <Tag className="w-2.5 h-2.5" />
+                            <Tag className="w-3 h-3 shrink-0" />
                             <span>
                               {item.discountPercentage
                                 ? `Disc: ${item.discountPercentage}%`
@@ -998,10 +1115,10 @@ export const PosTerminal: React.FC = () => {
 
                           {item.overrideApproved && (
                             <span
-                              className="text-[9px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded-md font-extrabold flex items-center gap-1"
+                              className="text-[10px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded-md font-extrabold flex items-center gap-1"
                               title={`Approved by ${item.overrideApprovedBy}. Reason: ${item.overrideReason || 'Manager Approval'}`}
                             >
-                              <ShieldCheck className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400" />
+                              <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                               <span>Mgr Approved</span>
                             </span>
                           )}
@@ -1009,43 +1126,46 @@ export const PosTerminal: React.FC = () => {
                           {!item.overrideApproved &&
                             item.minSellingPrice &&
                             item.price * (1 - (item.discountPercentage || 0) / 100) < item.minSellingPrice && (
-                              <span className="text-[9px] bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded-md font-bold flex items-center gap-1">
-                                <Lock className="w-2.5 h-2.5 text-amber-600" />
+                              <span className="text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded-md font-bold flex items-center gap-1">
+                                <Lock className="w-3 h-3 text-amber-600" />
                                 <span>Below MSP</span>
                               </span>
                             )}
                         </div>
-                      </div>
 
-                      {/* Quantity Control Buttons */}
-                      <div className="flex items-center space-x-1 bg-slate-100 dark:bg-slate-800 rounded-xl p-1 border border-slate-200/80 dark:border-slate-700">
-                        <button
-                          onClick={() => updatePosCartItemQty(item.variantId, item.quantity - 1)}
-                          className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-                        >
-                          <Minus className="w-3 h-3" />
-                        </button>
-                        <span className="w-6 text-center font-black text-slate-900 dark:text-white text-xs">
-                          {item.quantity}
-                        </span>
-                        <button
-                          onClick={() => updatePosCartItemQty(item.variantId, item.quantity + 1)}
-                          className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" />
-                        </button>
-                      </div>
+                        <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                          <div className="flex items-center gap-1 bg-white dark:bg-slate-900 rounded-xl p-0.5 border border-slate-200 dark:border-slate-700">
+                            <button
+                              type="button"
+                              onClick={() => updatePosCartItemQty(item.variantId, item.quantity - 1)}
+                              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              aria-label={`Decrease quantity for ${item.productName}`}
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="w-6 text-center font-black text-slate-900 dark:text-white text-xs ui-number">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updatePosCartItemQty(item.variantId, item.quantity + 1)}
+                              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              aria-label={`Increase quantity for ${item.productName}`}
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
 
-                      {/* Price & Delete */}
-                      <div className="text-right min-w-[65px]">
-                        <p className="font-mono font-bold text-slate-900 dark:text-white">{formatCurrency(lineTotal)}</p>
-                        <button
-                          onClick={() => removeFromPosCart(item.variantId)}
-                          className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors mt-1 cursor-pointer"
-                          title="Remove Item"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 ml-auto" />
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFromPosCart(item.variantId)}
+                            className="w-9 h-9 flex items-center justify-center rounded-xl text-rose-500 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-transparent hover:border-rose-500/20 transition-colors cursor-pointer"
+                            aria-label={`Remove ${item.productName}`}
+                            title="Remove Item"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1059,15 +1179,15 @@ export const PosTerminal: React.FC = () => {
             <div className="space-y-1 text-xs">
               <div className="flex justify-between text-slate-500 dark:text-slate-400">
                 <span>Subtotal:</span>
-                <span className="font-bold text-slate-800 dark:text-slate-200">{formatCurrency(cartSubtotal)}</span>
+                <span className="font-bold text-slate-800 dark:text-slate-200 ui-number">{formatCurrency(cartSubtotal)}</span>
               </div>
               <div className="flex justify-between text-slate-500 dark:text-slate-400">
                 <span>Tax (VAT/Sales):</span>
-                <span className="font-bold text-slate-800 dark:text-slate-200">{formatCurrency(cartTax)}</span>
+                <span className="font-bold text-slate-800 dark:text-slate-200 ui-number">{formatCurrency(cartTax)}</span>
               </div>
               <div className="flex justify-between text-base font-bold text-slate-900 dark:text-white pt-2 border-t border-slate-100 dark:border-slate-800">
                 <span>Total Due:</span>
-                <span className="text-sky-600 dark:text-sky-400 font-mono text-xl font-black">
+                <span className="text-sky-600 dark:text-sky-400 font-mono text-xl font-black ui-number">
                   {formatCurrency(cartTotal)}
                 </span>
               </div>
@@ -1076,44 +1196,47 @@ export const PosTerminal: React.FC = () => {
             {/* Quick Actions */}
             <div className="grid grid-cols-2 gap-2">
               <button
+                type="button"
                 id="btn-pos-clear"
                 disabled={posCart.length === 0}
                 onClick={clearPosCart}
-                className="py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-750 disabled:opacity-40 text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl text-xs font-bold border border-slate-200/80 dark:border-slate-700 transition-all cursor-pointer"
+                className="min-h-[44px] py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl text-xs font-bold border border-slate-200/80 dark:border-slate-700 transition-all cursor-pointer"
               >
                 Clear Cart
               </button>
               <button
+                type="button"
                 id="btn-pos-hold-alt"
                 disabled={posCart.length === 0}
                 onClick={() => {
                   const note = prompt('Enter note for held cart:') || undefined;
                   holdCurrentPosCart(note);
                 }}
-                className="py-2.5 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-40 text-amber-700 dark:text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                className="min-h-[44px] py-2.5 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-40 text-amber-700 dark:text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold transition-all cursor-pointer"
               >
                 Hold Sale
               </button>
             </div>
 
             <button
+              type="button"
               id="btn-pos-checkout"
               disabled={posCart.length === 0}
               onClick={openCheckout}
-              className="w-full py-3.5 bg-gradient-to-r from-sky-600 to-indigo-600 hover:opacity-95 disabled:opacity-40 text-white rounded-2xl text-sm font-extrabold shadow-md shadow-sky-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="w-full min-h-[48px] py-3.5 bg-gradient-to-r from-sky-600 to-indigo-600 hover:opacity-95 disabled:opacity-40 text-white rounded-2xl text-sm font-extrabold shadow-md shadow-sky-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer ui-number"
             >
-              <Banknote className="w-5 h-5" />
+              <Banknote className="w-5 h-5 shrink-0" />
               <span>PAY / TENDER {formatCurrency(cartTotal)}</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* 4. POS KEYBOARD SHORTCUTS QUICK REFERENCE FOOTER */}
+      {/* 4. POS KEYBOARD SHORTCUTS QUICK REFERENCE FOOTER (Desktop / Hardware Keyboard Viewports) */}
       <div
         role="region"
         aria-label="POS Keyboard Shortcuts Reference"
-        className="mt-2 py-1.5 px-3 bg-slate-100/90 dark:bg-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-700/80 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1.5 shrink-0"
+        className="hidden md:flex mt-2 py-1.5 px-3 bg-slate-100/90 dark:bg-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-700/80 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap items-center justify-between gap-1.5 shrink-0"
       >
         <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
           <span>Shortcuts:</span>
@@ -1168,20 +1291,21 @@ export const PosTerminal: React.FC = () => {
               return (
                 <button
                   key={v.id}
+                  type="button"
                   onClick={() => {
                     addToPosCart(selectedProductForVariant, v);
                     triggerScanToast(`Added: ${selectedProductForVariant.name} (${v.name})`);
                     setSelectedProductForVariant(null);
                   }}
-                  className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-slate-750 border border-slate-200 dark:border-slate-700 flex items-center justify-between text-left transition-all cursor-pointer"
+                  className="w-full min-h-[56px] p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3 text-left transition-all cursor-pointer"
                 >
-                  <div>
-                    <p className="font-bold text-xs text-slate-900 dark:text-white">{v.name}</p>
+                  <div className="min-w-0">
+                    <p className="font-bold text-xs text-slate-900 dark:text-white truncate">{v.name}</p>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">SKU: {v.sku}</p>
-                    <span className="text-[10px] text-sky-600 dark:text-sky-400 font-bold">{stock} in store stock</span>
+                    <span className="text-[10px] text-sky-600 dark:text-sky-400 font-bold ui-number">{stock} in store stock</span>
                   </div>
-                  <div className="text-right">
-                    <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
+                  <div className="text-right shrink-0">
+                    <span className="text-sm font-black font-mono text-slate-900 dark:text-white ui-number">
                       {formatCurrency(v.retailPrice)}
                     </span>
                     <div className="mt-1 px-2.5 py-1 bg-sky-600 text-white rounded-lg text-[10px] font-bold">
@@ -1202,11 +1326,11 @@ export const PosTerminal: React.FC = () => {
         title={`POS Payment Tender — ${formatCurrency(cartTotal)}`}
         size="lg"
         footer={
-          <div className="flex gap-2 w-full">
+          <div className="flex flex-col-reverse sm:flex-row gap-2 w-full">
             <button
               type="button"
               onClick={() => setShowCheckoutModal(false)}
-              className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-2xl font-bold transition-all cursor-pointer"
+              className="w-full sm:flex-1 min-h-[44px] py-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-2xl font-bold transition-all cursor-pointer"
             >
               Cancel
             </button>
@@ -1214,7 +1338,7 @@ export const PosTerminal: React.FC = () => {
               type="button"
               id="btn-confirm-pos-payment"
               onClick={handleExecuteCheckout}
-              className="flex-2 py-3 bg-gradient-to-r from-sky-600 to-indigo-600 hover:opacity-95 text-white rounded-2xl font-black shadow-md shadow-sky-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full sm:flex-2 min-h-[48px] py-3 bg-gradient-to-r from-sky-600 to-indigo-600 hover:opacity-95 text-white rounded-2xl font-black shadow-md shadow-sky-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <CheckCircle2 className="w-5 h-5" />
               <span>Complete & Print Receipt</span>
@@ -1230,13 +1354,13 @@ export const PosTerminal: React.FC = () => {
             </div>
           )}
           {/* Mode Switcher: Single vs Split */}
-          <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800 p-2.5 rounded-2xl border border-slate-200 dark:border-slate-700">
-            <span className="font-bold text-slate-700 dark:text-slate-300">Tender Strategy:</span>
-            <div className="flex gap-1">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800 p-2.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+            <span className="font-bold text-slate-700 dark:text-slate-300 px-1">Tender Strategy:</span>
+            <div className="grid grid-cols-2 sm:flex gap-1.5">
               <button
                 type="button"
                 onClick={() => setIsSplitPayment(false)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   !isSplitPayment ? 'bg-sky-600 text-white shadow-xs' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
                 }`}
               >
@@ -1245,7 +1369,7 @@ export const PosTerminal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsSplitPayment(true)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   isSplitPayment ? 'bg-sky-600 text-white shadow-xs' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
                 }`}
               >
@@ -1262,10 +1386,10 @@ export const PosTerminal: React.FC = () => {
                     key={method}
                     type="button"
                     onClick={() => setPrimaryPaymentMethod(method)}
-                    className={`p-3 rounded-2xl border text-center flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    className={`min-h-[72px] p-3 rounded-2xl border text-center flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer ${
                       primaryPaymentMethod === method
                         ? 'bg-sky-500/10 border-sky-500 text-sky-600 dark:text-sky-400 shadow-xs'
-                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-750'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
                     }`}
                   >
                     {method === 'Cash' && <Banknote className="w-5 h-5 text-emerald-500" />}
@@ -1280,23 +1404,23 @@ export const PosTerminal: React.FC = () => {
               {/* Cash Tender Input & Denominations */}
               {primaryPaymentMethod === 'Cash' && (
                 <div className="space-y-3 bg-slate-50 dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
-                  <div className="flex justify-between items-center">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
                     <label className="text-slate-700 dark:text-slate-300 font-bold">Cash Tendered:</label>
                     <input
                       type="number"
                       step="0.01"
                       value={tenderCashAmount}
                       onChange={(e) => setTenderCashAmount(e.target.value)}
-                      className="w-36 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2 text-right font-black text-slate-900 dark:text-white text-base"
+                      className="w-36 min-h-[44px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2 text-right font-black text-slate-900 dark:text-white text-base ui-number"
                     />
                   </div>
 
                   {/* Quick Cash Presets */}
-                  <div className="flex flex-wrap gap-1.5 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
                     <button
                       type="button"
                       onClick={setExactTenderCash}
-                      className="px-2.5 py-1 bg-sky-600 text-white rounded-lg text-xs font-bold cursor-pointer"
+                      className="min-h-[40px] px-3 py-1.5 bg-sky-600 text-white rounded-xl text-xs font-bold cursor-pointer ui-number"
                     >
                       Exact (${cartTotal.toFixed(2)})
                     </button>
@@ -1305,7 +1429,7 @@ export const PosTerminal: React.FC = () => {
                         key={amt}
                         type="button"
                         onClick={() => setTenderPreset(amt)}
-                        className="px-2.5 py-1 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-800 dark:text-slate-200 hover:bg-slate-100 rounded-lg text-xs font-bold cursor-pointer"
+                        className="min-h-[40px] px-3 py-1.5 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 rounded-xl text-xs font-bold cursor-pointer ui-number"
                       >
                         ${amt}
                       </button>
@@ -1315,7 +1439,7 @@ export const PosTerminal: React.FC = () => {
                   {parseFloat(tenderCashAmount) >= cartTotal && (
                     <div className="flex justify-between items-center text-emerald-600 dark:text-emerald-400 font-black text-sm pt-2 border-t border-slate-200 dark:border-slate-700">
                       <span>Change Due to Customer:</span>
-                      <span className="text-lg font-mono">{formatCurrency(parseFloat(tenderCashAmount) - cartTotal)}</span>
+                      <span className="text-lg font-mono ui-number">{formatCurrency(parseFloat(tenderCashAmount) - cartTotal)}</span>
                     </div>
                   )}
                 </div>
@@ -1326,34 +1450,34 @@ export const PosTerminal: React.FC = () => {
               <p className="font-bold text-slate-700 dark:text-slate-300 text-[11px] uppercase tracking-wider">
                 Split Method Breakdown
               </p>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-600 dark:text-slate-400 font-medium">Cash Tender:</span>
                 <input
                   type="number"
                   step="0.01"
                   value={splitCash}
                   onChange={(e) => setSplitCash(e.target.value)}
-                  className="w-32 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-1.5 text-right font-bold text-slate-900 dark:text-white"
+                  className="w-32 min-h-[42px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2 text-right font-bold text-slate-900 dark:text-white ui-number"
                 />
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-600 dark:text-slate-400 font-medium">Card Tender:</span>
                 <input
                   type="number"
                   step="0.01"
                   value={splitCard}
                   onChange={(e) => setSplitCard(e.target.value)}
-                  className="w-32 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-1.5 text-right font-bold text-slate-900 dark:text-white"
+                  className="w-32 min-h-[42px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2 text-right font-bold text-slate-900 dark:text-white ui-number"
                 />
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-600 dark:text-slate-400 font-medium">Mobile Money:</span>
                 <input
                   type="number"
                   step="0.01"
                   value={splitMobile}
                   onChange={(e) => setSplitMobile(e.target.value)}
-                  className="w-32 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-1.5 text-right font-bold text-slate-900 dark:text-white"
+                  className="w-32 min-h-[42px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2 text-right font-bold text-slate-900 dark:text-white ui-number"
                 />
               </div>
             </div>
@@ -1366,7 +1490,7 @@ export const PosTerminal: React.FC = () => {
               placeholder="Optional Promo / Voucher Code (e.g. WELCOME20)"
               value={appliedPromoCode}
               onChange={(e) => setAppliedPromoCode(e.target.value.toUpperCase())}
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 uppercase font-mono"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 px-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 uppercase font-mono"
             />
           </div>
         </div>
@@ -1386,30 +1510,31 @@ export const PosTerminal: React.FC = () => {
             heldCarts.map((h) => (
               <div
                 key={h.id}
-                className="p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl flex items-center justify-between text-xs"
+                className="p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
               >
-                <div>
-                  <p className="font-bold text-slate-900 dark:text-white">{h.cartId} • {h.customerName}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="min-w-0">
+                  <p className="font-bold text-slate-900 dark:text-white truncate">{h.cartId} • {h.customerName}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 ui-number">
                     {h.items.length} items • Held at {new Date(h.heldAt).toLocaleTimeString()}
                   </p>
                   {h.note && <p className="text-[10px] text-amber-600 dark:text-amber-400 italic">"{h.note}"</p>}
                 </div>
-                <div className="flex items-center space-x-2">
+                <div className="flex items-center justify-end gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
                       resumeHeldPosCart(h.id);
                       setShowHeldModal(false);
                     }}
-                    className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold cursor-pointer"
+                    className="min-h-[40px] px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold cursor-pointer"
                   >
                     Resume
                   </button>
                   <button
                     type="button"
                     onClick={() => removeHeldPosCart(h.id)}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                    aria-label="Delete held cart"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1428,17 +1553,17 @@ export const PosTerminal: React.FC = () => {
         size="lg"
       >
         <div className="space-y-3 text-xs">
-          <form onSubmit={handleSearchReturnOrder} className="flex gap-2">
+          <form onSubmit={handleSearchReturnOrder} className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
               placeholder="Enter Receipt/Order # (e.g. ORD-8801)"
               value={returnOrderNumber}
               onChange={(e) => setReturnOrderNumber(e.target.value.toUpperCase())}
-              className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white text-xs uppercase font-mono"
+              className="flex-1 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white text-xs uppercase font-mono"
             />
             <button
               type="submit"
-              className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold cursor-pointer"
+              className="min-h-[44px] px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold cursor-pointer shrink-0"
             >
               Lookup
             </button>
@@ -1453,14 +1578,14 @@ export const PosTerminal: React.FC = () => {
 
           {foundReturnOrder && (
             <div className="p-3.5 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
-              <div className="flex justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
+              <div className="flex flex-wrap justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-2">
                 <div>
                   <p className="font-bold text-slate-900 dark:text-white">{foundReturnOrder.orderNumber}</p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {foundReturnOrder.customerName} • {new Date(foundReturnOrder.createdAt).toLocaleDateString()}
                   </p>
                 </div>
-                <span className="font-black font-mono text-sky-600 dark:text-sky-400">{formatCurrency(foundReturnOrder.totalAmount)}</span>
+                <span className="font-black font-mono text-sky-600 dark:text-sky-400 ui-number">{formatCurrency(foundReturnOrder.totalAmount)}</span>
               </div>
 
               <div className="space-y-2">
@@ -1470,14 +1595,14 @@ export const PosTerminal: React.FC = () => {
                 {foundReturnOrder.items.map((item) => (
                   <div
                     key={item.variantId}
-                    className="p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-between text-xs"
+                    className="p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                   >
-                    <div className="flex-1">
-                      <p className="font-bold text-slate-900 dark:text-white">{item.productName}</p>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{item.variantName} (Purchased: {item.quantity})</p>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-slate-900 dark:text-white truncate">{item.productName}</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 ui-number">{item.variantName} (Purchased: {item.quantity})</p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                       <select
                         value={returnItemsState[item.variantId]?.qty || 0}
                         onChange={(e) => {
@@ -1487,7 +1612,7 @@ export const PosTerminal: React.FC = () => {
                             [item.variantId]: { qty: q },
                           }));
                         }}
-                        className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-slate-900 dark:text-white text-xs font-bold"
+                        className="min-h-[40px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-900 dark:text-white text-xs font-bold"
                       >
                         {Array.from({ length: item.quantity + 1 }, (_, i) => (
                           <option key={i} value={i}>
@@ -1507,7 +1632,7 @@ export const PosTerminal: React.FC = () => {
                   <select
                     value={returnRefundMethod}
                     onChange={(e) => setReturnRefundMethod(e.target.value as typeof returnRefundMethod)}
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
+                    className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
                   >
                     <option value="Cash">Cash</option>
                     <option value="Credit Card">Credit Card</option>
@@ -1523,7 +1648,7 @@ export const PosTerminal: React.FC = () => {
                 type="button"
                 onClick={handleConfirmReturn}
                 disabled={returnSubmitting}
-                className="w-full py-3 bg-rose-600 disabled:opacity-50 hover:bg-rose-500 text-white rounded-xl font-bold transition-colors shadow-xs cursor-pointer"
+                className="w-full min-h-[48px] py-3 bg-rose-600 disabled:opacity-50 hover:bg-rose-500 text-white rounded-xl font-bold transition-colors shadow-xs cursor-pointer"
               >
                 {returnSubmitting ? 'Processing Return…' : 'Confirm Return & Issue Refund'}
               </button>
@@ -1550,7 +1675,7 @@ export const PosTerminal: React.FC = () => {
               placeholder="e.g. Sarah Jenkins"
               value={newCustomerForm.name}
               onChange={(e) => setNewCustomerForm({ ...newCustomerForm, name: e.target.value })}
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl py-2 px-3 focus:outline-none focus:border-sky-500 font-medium"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl py-2 px-3 focus:outline-none focus:border-sky-500 font-medium"
             />
           </div>
 
@@ -1564,7 +1689,7 @@ export const PosTerminal: React.FC = () => {
                 placeholder="e.g. +1 (555) 234-5678"
                 value={newCustomerForm.phone}
                 onChange={(e) => setNewCustomerForm({ ...newCustomerForm, phone: e.target.value })}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl py-2 px-3 focus:outline-none focus:border-sky-500 font-medium"
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl py-2 px-3 focus:outline-none focus:border-sky-500 font-medium"
               />
             </div>
 
@@ -1577,7 +1702,7 @@ export const PosTerminal: React.FC = () => {
                 placeholder="e.g. sarah@example.com"
                 value={newCustomerForm.email}
                 onChange={(e) => setNewCustomerForm({ ...newCustomerForm, email: e.target.value })}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl py-2 px-3 focus:outline-none focus:border-sky-500 font-medium"
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl py-2 px-3 focus:outline-none focus:border-sky-500 font-medium"
               />
             </div>
           </div>
@@ -1590,7 +1715,7 @@ export const PosTerminal: React.FC = () => {
               <select
                 value={newCustomerForm.tier}
                 onChange={(e) => setNewCustomerForm({ ...newCustomerForm, tier: e.target.value as any })}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl py-2 px-3 focus:outline-none focus:border-sky-500 font-medium"
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl py-2 px-3 focus:outline-none focus:border-sky-500 font-medium"
               >
                 <option value="Bronze">Bronze Tier</option>
                 <option value="Silver">Silver Tier</option>
@@ -1606,7 +1731,7 @@ export const PosTerminal: React.FC = () => {
               <select
                 value={newCustomerForm.customerGroup}
                 onChange={(e) => setNewCustomerForm({ ...newCustomerForm, customerGroup: e.target.value as any })}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl py-2 px-3 focus:outline-none focus:border-sky-500 font-medium"
+                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl py-2 px-3 focus:outline-none focus:border-sky-500 font-medium"
               >
                 <option value="Retail">Retail</option>
                 <option value="Wholesale">Wholesale</option>
@@ -1616,18 +1741,18 @@ export const PosTerminal: React.FC = () => {
             </div>
           </div>
 
-          <div className="pt-3 flex gap-2">
+          <div className="pt-3 flex flex-col-reverse sm:flex-row gap-2">
             <button
               type="button"
               onClick={() => setShowAddCustomerModal(false)}
-              className="flex-1 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition-all cursor-pointer"
+              className="w-full sm:flex-1 min-h-[44px] py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition-all cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               id="btn-submit-quick-customer"
-              className="flex-2 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-black shadow-md shadow-sky-600/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full sm:flex-2 min-h-[44px] py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-black shadow-md shadow-sky-600/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
               <span>Create & Attach</span>

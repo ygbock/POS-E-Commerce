@@ -206,7 +206,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
       role="none"
     >
       {/* Backdrop with transition */}
@@ -227,17 +227,17 @@ export const Modal: React.FC<ModalProps> = ({
         className={`w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl flex flex-col focus:outline-none overflow-hidden max-h-[90vh] z-10 transition-all animate-[slideUp_0.25s_ease-out] ${sizeClasses[size]}`}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
           <h2
             id={titleId}
-            className="text-base font-bold text-slate-900 dark:text-slate-100"
+            className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate"
           >
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="w-10 h-10 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+            className="w-10 h-10 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 shrink-0"
             aria-label="Close dialog"
           >
             <X className="w-5 h-5" />
@@ -245,13 +245,13 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
 
         {/* Content body */}
-        <div className="p-6 overflow-y-auto flex-1 text-sm text-slate-600 dark:text-slate-300">
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 text-sm text-slate-600 dark:text-slate-300">
           {children}
         </div>
 
         {/* Footer */}
         {footer && (
-          <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 flex items-center justify-end gap-3">
+          <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 flex items-center justify-end gap-3">
             {footer}
           </div>
         )}
