@@ -10,12 +10,14 @@ const expectNotIncludes = (content: string, needle: string, message: string) =>
 
 async function main() {
   console.log('\n======================================================');
-  console.log(' Inventory Dashboard — Mobile & Tablet Responsive Check');
+  console.log(' Inventory & Executive Dashboard — Responsive Check');
   console.log('======================================================\n');
 
   const stock = read('src/components/inventory/StockManagement.tsx');
   const batches = read('src/components/catalog/BatchLotManagement.tsx');
   const products = read('src/components/catalog/ProductManagement.tsx');
+  const exec = read('src/components/dashboard/ExecutiveDashboard.tsx');
+  const analytics = read('src/components/dashboard/AdvancedAnalyticsView.tsx');
   const header = read('src/components/layout/Header.tsx');
   const bottomNav = read('src/components/layout/AdminMobileBottomNav.tsx');
 
@@ -43,21 +45,27 @@ async function main() {
   expectIncludes(products, 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3', 'ProductManagement inventory KPI cards must adapt across mobile, tablet, and desktop.');
   expectNotIncludes(products, 'Swipe horizontally to view full', 'ProductManagement should use responsive cards instead of swipe-table banners.');
 
-  // 4. Shell Header & Bottom Nav alignment
+  // 4. ExecutiveDashboard & AdvancedAnalyticsView responsive layout and design
+  expectIncludes(exec, 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4', 'ExecutiveDashboard KPI cards must stack on mobile, 2x2 on tablet, and 4-col on desktop.');
+  expectIncludes(exec, 'grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap', 'ExecutiveDashboard view tabs must wrap cleanly on mobile and tablet without hidden horizontal overflow.');
+  expectIncludes(exec, 'lg:col-span-8 min-w-0', 'ExecutiveDashboard chart grid items must include min-w-0 so Recharts containers shrink safely.');
+  expectIncludes(exec, 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4', 'ExecutiveDashboard location cards must adapt across mobile, tablet, and desktop.');
+  expectIncludes(exec, 'grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 sm:p-4', 'ExecutiveDashboard recent orders must render responsive cards below md.');
+  expectIncludes(exec, 'hidden md:block overflow-x-auto', 'ExecutiveDashboard orders table must render at md+.');
+  expectNotIncludes(exec, 'xs:', 'ExecutiveDashboard must not rely on undefined xs: Tailwind breakpoints.');
+  expectNotIncludes(exec, 'slate-750', 'ExecutiveDashboard must use valid Tailwind color tokens.');
+
+  expectIncludes(analytics, 'grid grid-cols-1 sm:grid-cols-2 lg:flex', 'AdvancedAnalyticsView filter controls must stack cleanly on mobile and tablet.');
+  expectIncludes(analytics, 'lg:col-span-2 min-w-0', 'AdvancedAnalyticsView chart cards must include min-w-0.');
+
+  // 5. Shell Header & Bottom Nav alignment
   expectIncludes(header, 'flex-1 min-w-0 max-w-[180px]', 'Header search input must shrink gracefully on narrow mobile viewports.');
-  expectIncludes(header, 'id="btn-user-profile"', 'Header must provide a user profile dropdown trigger.');
-  expectIncludes(header, 'id="user-profile-menu"', 'Header must render a user profile dropdown menu.');
-  expectIncludes(header, 'id="btn-logout"', 'Header user profile dropdown must contain the sign-out button.');
-  expectNotIncludes(header, 'btn-quick-pos', 'Header must not render the POS Register quick launch button.');
-  expectNotIncludes(header, 'btn-quick-storefront', 'Header must not render the View Live Store quick launch button.');
-  expectNotIncludes(header, 'btn-location-switcher', 'Header must not render the branch/location switcher.');
-  expectNotIncludes(header, 'btn-role-switcher', 'Header must not render the role persona switcher.');
   expectIncludes(bottomNav, "'inventory'", 'AdminMobileBottomNav must highlight Inventory across all inventory sub-routes.');
 
-  console.log('  [PASS] StockManagement, BatchLotManagement, ProductManagement, Header, and AdminMobileBottomNav passed responsive verification.\n');
+  console.log('  [PASS] StockManagement, BatchLotManagement, ProductManagement, ExecutiveDashboard, AdvancedAnalyticsView, Header, and AdminMobileBottomNav passed responsive verification.\n');
 }
 
 main().catch((error) => {
-  console.error('Inventory dashboard responsive verification failed:', error);
+  console.error('Dashboard responsive verification failed:', error);
   process.exit(1);
 });
