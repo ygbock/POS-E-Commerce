@@ -93,8 +93,67 @@ async function main() {
   expectIncludes(quickSale, 'Cash Tender', 'QuickSaleView keypad must include Cash Tender mode for cash received & change calculation.');
   expectIncludes(quickSale, 'SKU / Barcode', 'QuickSaleView keypad must include SKU / Barcode manual entry mode.');
   expectNotIncludes(quickSale, 'var-custom-', 'QuickSaleView must not fabricate invalid client-only variant IDs.');
+  expectIncludes(quickSale, 'formatDisplayAmount(hasValidTenderInput ? parsedTenderDisplay : 0)', 'QuickSaleView Cash Tender must render typed cash input in active display currency without multiplying by FX rate.');
+  expectNotIncludes(quickSale, 'formatCurrency(hasValidTenderInput ? parsedTenderDisplay : 0)', 'QuickSaleView Cash Tender must not double-convert entered cash via formatCurrency.');
+  expectIncludes(quickSale, 'serverPosProducts !== null ? serverPosProducts : products', 'QuickSaleView must use authoritative server catalog when synced.');
+  expectIncludes(pos, 'serverPosProducts !== null ? serverPosProducts : products', 'PosTerminal must use authoritative server catalog when synced.');
+  expectIncludes(pos, 'formatDisplayAmount(Math.max(0, parsedTenderDisplay - dueDisplayTotal))', 'PosTerminal checkout modal must compute cash change in active display currency.');
 
-  console.log('  [PASS] StockManagement, BatchLotManagement, ProductManagement, ExecutiveDashboard, AdvancedAnalyticsView, PosTerminal, QuickSaleView, Header, and AdminMobileBottomNav passed responsive verification.\n');
+  const posRoutes = read('server/routes/posRoutes.ts');
+  expectIncludes(posRoutes, 'available::text AS available_quantity', 'posRoutes /products must query valid inventory_balances columns available and on_hand.');
+  expectIncludes(posRoutes, "'/sample-catalog'", 'posRoutes must expose idempotent tenant-scoped POST /api/pos/sample-catalog endpoint.');
+
+  // 7. Receipt Generator Dialog, Receipt Templates & QR Verification Modal responsiveness
+  const receiptModal = read('src/components/pos/ReceiptModal.tsx');
+  const receiptEngine = read('src/components/pos/ReceiptTemplateEngine.tsx');
+  const qrModal = read('src/components/pos/QrVerificationModal.tsx');
+
+  expectIncludes(receiptModal, 'h-[100dvh] sm:h-auto sm:max-h-[92dvh]', 'ReceiptModal must expand cleanly to a full-height sheet on mobile viewports.');
+  expectIncludes(receiptModal, 'flex-1 min-h-0 flex flex-col md:flex-row', 'ReceiptModal must adapt into a side-by-side Customizer and Preview layout on tablet and desktop.');
+  expectIncludes(receiptModal, 'md:w-[300px] lg:w-[340px]', 'ReceiptModal customizer sidebar must sit cleanly beside the preview on tablet+ screens.');
+  expectIncludes(receiptModal, 'min-h-[44px]', 'ReceiptModal mobile actions and form fields must satisfy 44px touch targets.');
+  expectIncludes(receiptModal, 'sm:max-w-3xl lg:max-w-4xl', 'ReceiptModal must expand cleanly for A4 invoices and side-by-side customization.');
+
+  expectIncludes(receiptEngine, 'grid grid-cols-1 sm:grid-cols-2 gap-4', 'ReceiptTemplateEngine invoice party details must stack cleanly on mobile.');
+  expectIncludes(receiptEngine, 'hidden sm:block print:block py-4 overflow-x-auto', 'ReceiptTemplateEngine A4 invoice must defer multi-column table to sm+ while keeping print intact.');
+  expectIncludes(receiptEngine, 'grid grid-cols-1 md:grid-cols-12', 'ReceiptTemplateEngine invoice totals & QR block must stack on narrow viewports.');
+
+  expectIncludes(qrModal, 'h-[100dvh] sm:h-auto sm:max-h-[90dvh]', 'QrVerificationModal must fit cleanly on mobile and tablet viewports.');
+  expectIncludes(qrModal, 'overflow-x-auto no-scrollbar', 'QrVerificationModal navigation tabs must scroll horizontally without wrapping on small screens.');
+
+  // 8. Register Cash Paid-In / Paid-Out Dialog responsiveness
+  const cashModal = read('src/components/pos/CashMovementModal.tsx');
+  expectIncludes(cashModal, 'h-[100dvh] sm:h-auto sm:max-h-[92dvh]', 'CashMovementModal must adapt to a full-height sheet on mobile and centered dialog on tablet/desktop.');
+  expectIncludes(cashModal, 'grid grid-cols-1 md:grid-cols-12 gap-5', 'CashMovementModal must adapt into a 2-column form layout on tablet and desktop.');
+  expectIncludes(cashModal, 'evaluateApproval(nextType, amountInput)', 'CashMovementModal must re-evaluate manager approval thresholds cleanly when switching Paid-In/Paid-Out.');
+  expectIncludes(cashModal, 'min-h-[44px]', 'CashMovementModal actions and controls must enforce >=44px mobile touch targets.');
+
+  // 9. Business Workspace mobile layout & touch responsiveness
+  const portal = read('src/components/merchant/BusinessOwnerPortal.tsx');
+  const bizContainer = read('src/components/discovery/business/DiscoveryBusinessContainer.tsx');
+  const bizDashboard = read('src/components/discovery/business/DiscoveryBusinessDashboard.tsx');
+  const storeWorkspace = read('src/components/discovery/business/DiscoveryStoreWorkspace.tsx');
+  const locationsPanel = read('src/components/discovery/business/DiscoveryLocationsPanel.tsx');
+  const marketplace = read('src/components/discovery/DiscoveryMarketplace.tsx');
+
+  expectIncludes(portal, 'grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-3 lg:grid-cols-6', 'BusinessOwnerPortal portfolio KPIs must stay compact 2-up on mobile.');
+  expectIncludes(portal, 'min-h-[44px] flex-1 items-center justify-center', 'BusinessOwnerPortal Open workspace CTA must satisfy 44px touch targets.');
+  expectIncludes(portal, 'flex flex-col sm:flex-row sm:items-end justify-between gap-3', 'BusinessOwnerPortal section header must stack cleanly on narrow phones.');
+
+  expectIncludes(bizContainer, 'max-w-7xl mx-auto px-3.5 sm:px-5 lg:px-6 pt-3 sm:pt-4 pb-20 sm:pb-16', 'DiscoveryBusinessContainer must apply responsive mobile gutters and bottom spacing.');
+  expectIncludes(bizContainer, 'lg:hidden col-span-2 sm:col-span-1 min-h-[44px]', 'DiscoveryBusinessContainer must expose Open Storefront directly in the header below lg.');
+  expectIncludes(bizContainer, 'snap-center active:scale-95 duration-100 cursor-pointer min-h-[44px]', 'DiscoveryBusinessContainer mobile sub-nav tabs must enforce 44px touch height.');
+
+  expectIncludes(bizDashboard, 'flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center', 'DiscoveryBusinessDashboard business title and badges must stack cleanly on narrow mobile screens.');
+  expectIncludes(bizDashboard, 'flex w-full items-center justify-between gap-2 rounded-xl bg-white/70 dark:bg-slate-900/50 px-3 py-2.5 min-h-[44px]', 'DiscoveryBusinessDashboard needs-attention links must satisfy 44px mobile touch targets.');
+  expectIncludes(bizDashboard, 'flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-4', 'DiscoveryBusinessDashboard activity rows must stack timestamps below event labels on mobile.');
+
+  expectIncludes(storeWorkspace, 'grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4', 'DiscoveryStoreWorkspace KPI cards must use a 2-column grid on mobile.');
+  expectIncludes(storeWorkspace, 'flex flex-col sm:flex-row sm:items-center justify-between gap-3', 'DiscoveryStoreWorkspace setup header must wrap status chips below the title on mobile.');
+  expectIncludes(locationsPanel, 'grid grid-cols-1 sm:grid-cols-3 gap-3', 'DiscoveryLocationsPanel location city/district/region fields must stack on mobile.');
+  expectIncludes(marketplace, 'flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 sm:px-5 lg:px-6 pt-3', 'DiscoveryMarketplace Business Owner Console banner must stack cleanly on mobile.');
+
+  console.log('  [PASS] StockManagement, BatchLotManagement, ProductManagement, ExecutiveDashboard, AdvancedAnalyticsView, PosTerminal, QuickSaleView, ReceiptModal, ReceiptTemplateEngine, QrVerificationModal, CashMovementModal, Business Workspace, Header, and AdminMobileBottomNav passed responsive verification.\n');
 }
 
 main().catch((error) => {

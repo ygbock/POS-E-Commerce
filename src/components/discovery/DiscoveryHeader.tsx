@@ -562,20 +562,56 @@ export const DiscoveryHeader: React.FC<DiscoveryHeaderProps> = ({
             </div>
 
             <div className="pt-3 border-t border-slate-900 flex flex-col sm:flex-row gap-2">
-              <a
-                href="/login"
-                className="w-full py-3 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-2 min-h-[44px]"
-              >
-                <LogIn className="w-4 h-4 text-slate-400" />
-                <span>Sign In</span>
-              </a>
-              <a
-                href="/business/signup"
-                className="w-full py-3 rounded-xl bg-amber-500 text-slate-950 text-xs font-black flex items-center justify-center gap-2 min-h-[44px]"
-              >
-                <Store className="w-4 h-4" />
-                <span>Get Listed</span>
-              </a>
+              {(() => {
+                const user = authClient.getUser();
+                if (!user) {
+                  return (
+                    <>
+                      <a
+                        href="/login"
+                        className="w-full py-3 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-2 min-h-[44px]"
+                      >
+                        <LogIn className="w-4 h-4 text-slate-400" />
+                        <span>Sign In</span>
+                      </a>
+                      <a
+                        href="/business/signup"
+                        className="w-full py-3 rounded-xl bg-amber-500 text-slate-950 text-xs font-black flex items-center justify-center gap-2 min-h-[44px]"
+                      >
+                        <Store className="w-4 h-4" />
+                        <span>Get Listed</span>
+                      </a>
+                    </>
+                  );
+                }
+                const isPlatformUser = ['system_owner', 'platform_admin', 'platform_support', 'platform_finance'].includes(user.role);
+                const isMerchantUser = user.role === 'business_owner';
+                const isStaffUser = !isPlatformUser && !isMerchantUser && user.role !== 'customer';
+                const dashboardHref = isPlatformUser
+                  ? '/platform'
+                  : isMerchantUser
+                    ? '/business'
+                    : isStaffUser
+                      ? `/?workspace=${(typeof window !== 'undefined' && window.localStorage.getItem('abacha_tenant_active_tab')) || 'dashboard'}`
+                      : '/discover/my-requests';
+                const dashboardLabel = isPlatformUser
+                  ? 'Platform Console'
+                  : isMerchantUser
+                    ? 'Merchant Portal'
+                    : isStaffUser
+                      ? 'Admin Workspace'
+                      : user.name?.split(' ')[0] || 'My Account';
+                return (
+                  <a
+                    href={dashboardHref}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 min-h-[44px]"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>{dashboardLabel}</span>
+                  </a>
+                );
+              })()}
             </div>
           </div>
         </div>

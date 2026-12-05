@@ -3,6 +3,11 @@ import { useCommerce } from '../../context/CommerceContext';
 import { authClient } from '../../services/authClient';
 import { modalManager } from '../../services/modalManager';
 import { PosShiftReconciliation, CashDenominations, PosShift } from '../../types';
+import {
+  getBillDefinitionsForCurrency,
+  createEmptyDenominations,
+  computeDenominationSum,
+} from '../../utils/cashDenominations';
 import { CashMovementModal } from './CashMovementModal';
 import { ReconciliationReportModal } from './ReconciliationReportModal';
 import {
@@ -32,8 +37,21 @@ interface ShiftModalProps {
 }
 
 export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
-  const { formatCurrency, currentLocation, setCurrentLocationId, syncPosShift, refreshPosState } = useCommerce();
+  const {
+    formatCurrency,
+    formatDisplayAmount,
+    convertCurrency,
+    currentCurrency,
+    currentLocation,
+    setCurrentLocationId,
+    syncPosShift,
+    refreshPosState,
+  } = useCommerce();
   const authUser = authClient.getUser();
+
+  const currencyRate = currentCurrency?.rate && currentCurrency.rate > 0 ? currentCurrency.rate : 1;
+  const currencyDisplaySymbol = currentCurrency?.code === 'SLE' ? 'Le' : (currentCurrency?.symbol || '$');
+  const toBaseCurrency = (displayVal: number): number => Math.round((displayVal / currencyRate) * 100) / 100;
 
   type ServerShift = any;
   type DbLocation = { id: string; code: string; name: string; type: string; is_pos_enabled?: boolean };
@@ -51,7 +69,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
   const [serverLoading, setServerLoading] = useState(false);
   const [serverError, setServerError] = useState('');
 
-  const [openingCashInput, setOpeningCashInput] = useState<string>('100.00');
+  const [openingCashInput, setOpeningCashInput] = useState<string>(() => convertCurrency(100).toFixed(2));
   const [cashierNameInput, setCashierNameInput] = useState<string>(
     posShift.cashierName || authUser?.name || authUser?.email || 'Cashier'
   );
@@ -64,30 +82,17 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
   const [reconStep, setReconStep] = useState<1 | 2 | 3 | 4>(1);
   const [activeTab, setActiveTab] = useState<'status' | 'close' | 'history' | 'open'>('status');
 
-  // Step 1: Denominations & Primary Count
-  const [denominations, setDenominations] = useState<CashDenominations>({
-    hundreds: 0,
-    fifties: 0,
-    twenties: 0,
-    tens: 0,
-    fives: 0,
-    ones: 0,
-    coins: 0,
-  });
+  // Step 1: Denominations & Primary Count (counted in active display currency)
+  const billDefinitions = getBillDefinitionsForCurrency(currentCurrency?.code);
+  const [denominations, setDenominations] = useState<CashDenominations>(() => createEmptyDenominations());
 
-  const denominationSum =
-    denominations.hundreds * 100 +
-    denominations.fifties * 50 +
-    denominations.twenties * 20 +
-    denominations.tens * 10 +
-    denominations.fives * 5 +
-    denominations.ones * 1 +
-    (parseFloat(String(denominations.coins)) || 0);
+  const denominationSumDisplay = computeDenominationSum(denominations);
 
   const [primaryCountInput, setPrimaryCountInput] = useState<string>('');
-  const activePrimaryCash = primaryCountInput !== '' ? parseFloat(primaryCountInput) || 0 : denominationSum;
+  const activePrimaryDisplay = primaryCountInput !== '' ? parseFloat(primaryCountInput) || 0 : denominationSumDisplay;
+  const activePrimaryBase = toBaseCurrency(activePrimaryDisplay);
 
-  // Step 2: Second Count / Double Check
+  // Step 2: Second Count / Double Check (entered in active display currency)
   const [secondCountInput, setSecondCountInput] = useState<string>('');
   const [doubleCheckError, setDoubleCheckError] = useState<string>('');
 
@@ -95,10 +100,18 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
   const [varianceReason, setVarianceReason] = useState<PosShiftReconciliation['varianceReason']>('Balanced');
   const [closeNotes, setCloseNotes] = useState<string>('');
 
-  // Step 4: Server authorization is enforced by the POS session endpoint; no client-side approval state is authoritative.
-
   // Selected History Shift Modal view
   const [viewHistoryShift, setViewHistoryShift] = useState<PosShift | null>(null);
+
+  const resetReconciliationForm = () => {
+    setReconStep(1);
+    setDenominations(createEmptyDenominations());
+    setPrimaryCountInput('');
+    setSecondCountInput('');
+    setDoubleCheckError('');
+    setVarianceReason('Balanced');
+    setCloseNotes('');
+  };
 
   // Coordinate registration with modalManager for stacked modal handling & POS hotkey suppression
   useEffect(() => {
@@ -116,17 +129,18 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
     };
   }, [isOpen, onClose]);
 
-  const mapServerShift = (s: any) => ({
-    id: s.id,
+  const mapServerShift = (s: any): PosShift => ({
+    id: s.id || '',
     terminalId: s.terminal_id || 'Terminal 01',
     status: s.status === 'OPEN' ? 'Open' : 'Closed',
     cashierName: s.cashier_name || 'Cashier',
+    closingActor: s.closing_actor || undefined,
     openingCash: Number(s.opening_cash || 0),
     closingCashCalculated: Number(s.expected_cash || 0),
     closingCashActual: s.counted_cash == null ? 0 : Number(s.counted_cash),
     cashDifference: s.variance == null ? 0 : Number(s.variance),
-    openedAt: s.opened_at,
-    closedAt: s.closed_at || null,
+    openedAt: s.opened_at || new Date().toISOString(),
+    closedAt: s.closed_at || undefined,
     transactionsCount: Number(s.summary?.transactions_count || 0),
     totalSales: Number(s.summary?.total_sales || 0),
     totalCashSales: Number(s.summary?.total_cash_sales || 0),
@@ -136,6 +150,18 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
     totalRefunds: Number(s.summary?.total_refunds || 0),
     cashInTotal: Number(s.summary?.cash_in_total || 0),
     cashOutTotal: Number(s.summary?.cash_out_total || 0),
+    cashMovements: Array.isArray(s.movements)
+      ? s.movements.map((m: any) => ({
+          id: m.id,
+          type: m.type,
+          amount: Number(m.amount || 0),
+          reason: m.reason || '',
+          cashierName: m.performed_by || s.cashier_name || 'Cashier',
+          performedAt: m.created_at || m.performed_at || new Date().toISOString(),
+        }))
+      : undefined,
+    notes: s.reconciliation?.notes || undefined,
+    reconciliation: s.reconciliation || undefined,
   });
 
   const buildEmptyClosedShift = () => ({
@@ -175,6 +201,9 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
     let cancelled = false;
     setServerLoading(true);
     setServerError('');
+    setViewHistoryShift(null);
+    setOpeningCashInput(convertCurrency(100).toFixed(2));
+    resetReconciliationForm();
 
     void (async () => {
       try {
@@ -226,9 +255,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
         setPosShift(activeShift);
         syncPosShift(activeShift as PosShift);
         setPosShiftHistory(mapped.filter((s: any) => s.status === 'Closed'));
-        if (activeShift.status !== 'Open') {
-          setActiveTab('open');
-        }
+        setActiveTab(activeShift.status === 'Open' ? 'status' : 'open');
       } catch (error) {
         if (!cancelled) {
           setServerError(error instanceof Error ? error.message : 'Unable to load POS sessions.');
@@ -246,7 +273,10 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
   if (!isOpen) return null;
 
   const handleDenomChange = (field: keyof CashDenominations, value: string) => {
-    const val = parseFloat(value) || 0;
+    const val =
+      field === 'coins'
+        ? Math.max(0, parseFloat(value) || 0)
+        : Math.max(0, Math.floor(Number(value) || 0));
     setDenominations((prev) => ({ ...prev, [field]: val }));
   };
 
@@ -270,11 +300,26 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
     }
   };
 
+  const reloadActiveLocationSessions = async () => {
+    const locId = selectedLocationId || currentLocation?.id || '';
+    try {
+      const sessions = await loadSessionsForLocation(locId);
+      const mapped = sessions.map(mapServerShift);
+      const activeShift = mapped.find((s: any) => s.status === 'Open') || mapped[0] || buildEmptyClosedShift();
+      setPosShift(activeShift);
+      syncPosShift(activeShift as PosShift);
+      setPosShiftHistory(mapped.filter((s: any) => s.status === 'Closed'));
+    } catch {
+      // Preserve current state if refresh fails transiently
+    }
+  };
+
   const handleOpenShift = async (e: React.FormEvent) => {
     e.preventDefault();
     setServerError('');
     setServerLoading(true);
-    const cash = Math.max(0, parseFloat(openingCashInput) || 0);
+    const displayCash = Math.max(0, parseFloat(openingCashInput) || 0);
+    const baseCash = toBaseCurrency(displayCash);
     const headers = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -325,22 +370,16 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
         body: JSON.stringify({
           locationId: targetLocationId,
           terminalId: 'Terminal 01',
-          openingCash: cash.toFixed(2),
+          openingCash: baseCash.toFixed(2),
         }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error?.message || 'Unable to open POS shift.');
       const s = body?.session;
-      const openedShift: PosShift = {
-        ...posShift,
-        id: s.id,
-        terminalId: s.terminal_id || 'Terminal 01',
-        status: 'Open',
-        cashierName: s.cashier_name || cashierNameInput.trim() || 'Cashier',
-        openingCash: Number(s.opening_cash),
-        closingCashCalculated: Number(s.expected_cash),
-        openedAt: s.opened_at,
-      };
+      const openedShift: PosShift = mapServerShift({
+        ...s,
+        cashier_name: s.cashier_name || cashierNameInput.trim() || 'Cashier',
+      });
       setPosShift(openedShift);
       syncPosShift(openedShift);
       await refreshPosState(targetLocationId);
@@ -352,8 +391,10 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
     }
   };
 
-  const expectedCash = posShift.closingCashCalculated;
-  const calculatedDifference = activePrimaryCash - expectedCash;
+  const expectedCash = Number(posShift.closingCashCalculated || 0);
+  const rawDifference = Math.round((activePrimaryBase - expectedCash) * 100) / 100;
+  const isZeroVariance = Math.abs(rawDifference) < 0.01;
+  const calculatedDifference = isZeroVariance ? 0 : rawDifference;
 
   // Step 1 -> Step 2 Validation
   const goToStep2 = () => {
@@ -365,23 +406,22 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
   // Step 2 -> Step 3 Validation (Double Check Match Enforcement)
   const verifyStep2DoubleCheck = () => {
     const secVal = parseFloat(secondCountInput);
-    if (isNaN(secVal)) {
-      setDoubleCheckError('Please enter a numeric second cash count for verification.');
+    if (!Number.isFinite(secVal) || secVal < 0) {
+      setDoubleCheckError('Please enter a valid non-negative numeric second cash count for verification.');
       return;
     }
-    if (Math.abs(secVal - activePrimaryCash) > 0.01) {
+    if (Math.abs(secVal - activePrimaryDisplay) > 0.01) {
       setDoubleCheckError(
-        `Count Mismatch! Primary count (${formatCurrency(activePrimaryCash)}) does not match Second count (${formatCurrency(secVal)}). Re-count drawer cash to confirm accuracy.`
+        `Count Mismatch! Primary count (${formatDisplayAmount(activePrimaryDisplay)}) does not match Second count (${formatDisplayAmount(secVal)}). Re-count drawer cash to confirm accuracy.`
       );
       return;
     }
 
     setDoubleCheckError('');
     // Auto-select variance reason based on diff
-    const diff = activePrimaryCash - expectedCash;
-    if (Math.abs(diff) < 0.01) {
+    if (isZeroVariance) {
       setVarianceReason('Balanced');
-    } else if (diff < 0) {
+    } else if (calculatedDifference < 0) {
       setVarianceReason('Change Dispense Error');
     } else {
       setVarianceReason('Unrecorded Petty Expense');
@@ -395,6 +435,9 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
     if (!posShift.id) return;
     setServerError('');
     setServerLoading(true);
+    const secVal = parseFloat(secondCountInput);
+    const secondCountBase = Number.isFinite(secVal) ? toBaseCurrency(secVal) : activePrimaryBase;
+
     try {
       const response = await fetch(`/api/pos/sessions/${encodeURIComponent(posShift.id)}/close`, {
         method: 'POST',
@@ -405,21 +448,20 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
           'Idempotency-Key': crypto.randomUUID(),
         },
         credentials: 'include',
-        body: JSON.stringify({ countedCash: activePrimaryCash.toFixed(2) }),
+        body: JSON.stringify({
+          countedCash: activePrimaryBase.toFixed(2),
+          secondCount: secondCountBase.toFixed(2),
+          varianceReason,
+          notes: closeNotes.trim() || undefined,
+          denominations,
+        }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error?.message || 'Unable to close POS shift.');
       const s = body?.session;
-      const closed = {
-        ...posShift,
-        status: 'Closed',
-        closingCashCalculated: Number(s.expected_cash),
-        closingCashActual: Number(s.counted_cash),
-        cashDifference: Number(s.variance),
-        closedAt: s.closed_at,
-      };
+      const closed = mapServerShift(s);
       setPosShift(closed);
-      syncPosShift(closed as PosShift);
+      syncPosShift(closed);
       setPosShiftHistory((history) => [closed, ...history.filter((item: any) => item.id !== closed.id)]);
       await refreshPosState(selectedLocationId || currentLocation.id);
       onClose();
@@ -430,9 +472,17 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
     }
   };
 
+  const activeLocationName =
+    dbLocations.find((l) => l.id === selectedLocationId)?.name || currentLocation.name;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden animate-in zoom-in-95 text-slate-900 dark:text-slate-100 max-h-[92vh] flex flex-col">
+    <div
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pos-shift-modal-title"
+    >
+      <div className="bg-white dark:bg-slate-900 border-0 sm:border sm:border-slate-200 dark:sm:border-slate-800 rounded-none sm:rounded-2xl w-full sm:max-w-xl shadow-2xl overflow-hidden animate-in zoom-in-95 text-slate-900 dark:text-slate-100 h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col">
         {/* Header */}
         <div className="px-4 py-3.5 sm:px-5 sm:py-4 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center space-x-2.5 min-w-0">
@@ -444,14 +494,14 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                 POS Register & Cashier Reconciliation
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                {currentLocation.name} • Terminal 01 • Double-Check Audit
+                {activeLocationName} • {posShift.terminalId || 'Terminal 01'} • Double-Check Audit
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+            className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
             aria-label="Close shift modal"
           >
             <X className="w-5 h-5" />
@@ -479,7 +529,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
               type="button"
               onClick={() => {
                 setActiveTab('close');
-                setReconStep(1);
+                resetReconciliationForm();
                 setViewHistoryShift(null);
               }}
               className={`min-h-[44px] py-3 px-3 border-b-2 whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
@@ -521,7 +571,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
         </div>
 
         {/* Modal Scrollable Content */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+        <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
           {serverError && (
             <div
               role="alert"
@@ -546,13 +596,13 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Active Terminal Register Status</p>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <span
-                      className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider flex items-center gap-1.5 ${
+                      className={`text-xs px-2.5 py-0.5 rounded-lg font-bold uppercase tracking-wider flex items-center gap-1.5 ${
                         posShift.status === 'Open'
                           ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                           : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
                       }`}
                     >
-                      <span className={`w-2 h-2 rounded-full ${posShift.status === 'Open' ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+                      <span className={`w-2 h-2 rounded-xs ${posShift.status === 'Open' ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
                       {posShift.status} Shift
                     </span>
                     <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -590,16 +640,18 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
+                  disabled={posShift.status !== 'Open' || !posShift.id}
                   onClick={() => setShowCashMovementModal(true)}
-                  className="min-h-[44px] py-2.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="min-h-[44px] py-2.5 px-3 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <ArrowUpRight className="w-4 h-4 text-rose-500 shrink-0" />
                   <span>Record Cash In / Cash Out</span>
                 </button>
                 <button
                   type="button"
+                  disabled={!posShift.id}
                   onClick={() => setSelectedReportShift(posShift)}
-                  className="min-h-[44px] py-2.5 px-3 bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="min-h-[44px] py-2.5 px-3 bg-sky-500/10 hover:bg-sky-500/20 disabled:opacity-50 disabled:cursor-not-allowed text-sky-700 dark:text-sky-300 border border-sky-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                   <span>View Shift Report</span>
@@ -679,89 +731,51 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                     <div>
                       <p className="font-bold">Step 1 of 4: Primary Physical Cash Drawer Count</p>
                       <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">
-                        Count physical bills & coins in drawer. Enter denomination bill quantities or set total count directly.
+                        Count physical bills & coins in drawer. Enter denomination quantities or enter total cash directly.
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700">
-                    <span className="font-semibold text-slate-700 dark:text-slate-300">Expected Register Cash (Opening + Cash Sales - Refunds):</span>
-                    <strong className="text-sm font-mono font-bold text-blue-600 dark:text-blue-400">{formatCurrency(expectedCash)}</strong>
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">Expected Register Cash (Opening + Sales + Cash In - Cash Out - Refunds):</span>
+                    <strong className="text-sm font-mono font-bold text-blue-600 dark:text-blue-400 ui-number">{formatCurrency(expectedCash)}</strong>
                   </div>
 
                   {/* Denomination Counter Matrix */}
                   <div className="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2.5">
                     <p className="font-bold text-slate-800 dark:text-white text-[11px] uppercase tracking-wider flex items-center justify-between">
-                      <span>Denomination Bill Counter</span>
-                      <span className="text-blue-600 dark:text-blue-400 font-mono font-bold">Sum: {formatCurrency(denominationSum)}</span>
+                      <span>Denomination Bill Counter ({currencyDisplaySymbol})</span>
+                      <span className="text-blue-600 dark:text-blue-400 font-mono font-bold ui-number">Sum: {formatDisplayAmount(denominationSumDisplay)}</span>
                     </p>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      <div className="p-2 bg-slate-50 dark:bg-slate-900/60 rounded-lg border border-slate-200 dark:border-slate-700">
-                        <label className="text-[10px] font-bold text-slate-500">$100 Bills</label>
+                    <div className={`grid grid-cols-2 gap-2 ${billDefinitions.length === 5 ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}>
+                      {billDefinitions.map((bill) => (
+                        <div key={bill.key} className="p-2 bg-slate-50 dark:bg-slate-900/60 rounded-lg border border-slate-200 dark:border-slate-700">
+                          <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                            {currencyDisplaySymbol}{bill.value} Bills
+                          </label>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min="0"
+                            value={denominations[bill.key] || ''}
+                            onChange={(e) => handleDenomChange(bill.key, e.target.value)}
+                            placeholder="0"
+                            className="w-full min-h-[44px] sm:min-h-[38px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-slate-900 dark:text-white font-mono text-xs font-bold ui-number"
+                          />
+                        </div>
+                      ))}
+                      <div className={`${billDefinitions.length === 5 ? 'col-span-1' : 'col-span-2'} p-2 bg-slate-50 dark:bg-slate-900/60 rounded-lg border border-slate-200 dark:border-slate-700`}>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-1">Loose Coins ({currencyDisplaySymbol} Total)</label>
                         <input
                           type="number"
-                          min="0"
-                          value={denominations.hundreds || ''}
-                          onChange={(e) => handleDenomChange('hundreds', e.target.value)}
-                          placeholder="0"
-                          className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded p-1 text-slate-900 dark:text-white font-mono text-xs font-bold"
-                        />
-                      </div>
-                      <div className="p-2 bg-slate-50 dark:bg-slate-900/60 rounded-lg border border-slate-200 dark:border-slate-700">
-                        <label className="text-[10px] font-bold text-slate-500">$50 Bills</label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={denominations.fifties || ''}
-                          onChange={(e) => handleDenomChange('fifties', e.target.value)}
-                          placeholder="0"
-                          className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded p-1 text-slate-900 dark:text-white font-mono text-xs font-bold"
-                        />
-                      </div>
-                      <div className="p-2 bg-slate-50 dark:bg-slate-900/60 rounded-lg border border-slate-200 dark:border-slate-700">
-                        <label className="text-[10px] font-bold text-slate-500">$20 Bills</label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={denominations.twenties || ''}
-                          onChange={(e) => handleDenomChange('twenties', e.target.value)}
-                          placeholder="0"
-                          className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded p-1 text-slate-900 dark:text-white font-mono text-xs font-bold"
-                        />
-                      </div>
-                      <div className="p-2 bg-slate-50 dark:bg-slate-900/60 rounded-lg border border-slate-200 dark:border-slate-700">
-                        <label className="text-[10px] font-bold text-slate-500">$10 Bills</label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={denominations.tens || ''}
-                          onChange={(e) => handleDenomChange('tens', e.target.value)}
-                          placeholder="0"
-                          className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded p-1 text-slate-900 dark:text-white font-mono text-xs font-bold"
-                        />
-                      </div>
-                      <div className="p-2 bg-slate-50 dark:bg-slate-900/60 rounded-lg border border-slate-200 dark:border-slate-700">
-                        <label className="text-[10px] font-bold text-slate-500">$5 Bills</label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={denominations.fives || ''}
-                          onChange={(e) => handleDenomChange('fives', e.target.value)}
-                          placeholder="0"
-                          className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded p-1 text-slate-900 dark:text-white font-mono text-xs font-bold"
-                        />
-                      </div>
-                      <div className="p-2 bg-slate-50 dark:bg-slate-900/60 rounded-lg border border-slate-200 dark:border-slate-700">
-                        <label className="text-[10px] font-bold text-slate-500">Loose Coins ($ Total)</label>
-                        <input
-                          type="number"
+                          inputMode="decimal"
                           step="0.01"
                           min="0"
                           value={denominations.coins || ''}
                           onChange={(e) => handleDenomChange('coins', e.target.value)}
                           placeholder="0.00"
-                          className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded p-1 text-slate-900 dark:text-white font-mono text-xs font-bold"
+                          className="w-full min-h-[44px] sm:min-h-[38px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-slate-900 dark:text-white font-mono text-xs font-bold ui-number"
                         />
                       </div>
                     </div>
@@ -769,20 +783,22 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
 
                   {/* Primary Total Override */}
                   <div className="space-y-1">
-                    <label className="block text-slate-700 dark:text-slate-300 font-semibold">Primary Counted Cash Total ($):</label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-slate-400 font-bold">$</span>
+                    <label className="block text-slate-700 dark:text-slate-300 font-semibold">Primary Counted Cash Total ({currencyDisplaySymbol}):</label>
+                    <div className="relative flex items-center">
+                      <span className="absolute left-3.5 text-slate-400 font-bold text-sm">{currencyDisplaySymbol}</span>
                       <input
                         type="number"
+                        inputMode="decimal"
                         step="0.01"
-                        value={primaryCountInput !== '' ? primaryCountInput : denominationSum > 0 ? denominationSum.toFixed(2) : ''}
+                        min="0"
+                        value={primaryCountInput !== '' ? primaryCountInput : denominationSumDisplay > 0 ? denominationSumDisplay.toFixed(2) : ''}
                         onChange={(e) => setPrimaryCountInput(e.target.value)}
-                        placeholder={denominationSum > 0 ? denominationSum.toFixed(2) : '0.00'}
-                        className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl py-2.5 pl-8 pr-3 text-slate-900 dark:text-white text-base font-bold font-mono focus:outline-none focus:border-blue-500"
+                        placeholder={denominationSumDisplay > 0 ? denominationSumDisplay.toFixed(2) : '0.00'}
+                        className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl py-2.5 pl-10 pr-3 text-slate-900 dark:text-white text-base font-bold font-mono ui-number focus:outline-none focus:border-blue-500"
                       />
                     </div>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                      Auto-populated from bill matrix above or override with total cash count.
+                      Auto-populated from bill counter above or enter total cash counted directly.
                     </p>
                   </div>
 
@@ -814,7 +830,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                     <div>
                       <p className="font-bold">Step 2 of 4: Mandatory Second Verification Count</p>
                       <p className="text-[11px] text-blue-700 dark:text-blue-400 mt-0.5">
-                        Financial audit rule: A second physical count is required to verify the cash total ({formatCurrency(activePrimaryCash)}) before closing.
+                        Financial audit rule: A second physical count is required to verify the cash total ({formatDisplayAmount(activePrimaryDisplay)}) before closing.
                       </p>
                     </div>
                   </div>
@@ -822,7 +838,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                   <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
                     <div className="flex justify-between text-xs">
                       <span className="text-slate-500">Primary Count Recorded:</span>
-                      <strong className="font-mono text-slate-900 dark:text-white ui-number">{formatCurrency(activePrimaryCash)}</strong>
+                      <strong className="font-mono text-slate-900 dark:text-white ui-number">{formatDisplayAmount(activePrimaryDisplay)}</strong>
                     </div>
                     <div className="flex justify-between text-xs">
                       <span className="text-slate-500">Expected Register Cash:</span>
@@ -833,13 +849,15 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                   <div className="space-y-3">
                     <div>
                       <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                        Re-enter Second Count Total ($):
+                        Re-enter Second Count Total ({currencyDisplaySymbol}):
                       </label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-2.5 text-slate-400 font-bold">$</span>
+                      <div className="relative flex items-center">
+                        <span className="absolute left-3.5 text-slate-400 font-bold text-sm">{currencyDisplaySymbol}</span>
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.01"
+                          min="0"
                           required
                           value={secondCountInput}
                           onChange={(e) => {
@@ -847,11 +865,10 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                             setDoubleCheckError('');
                           }}
                           placeholder="Re-enter count total..."
-                          className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl py-2.5 pl-8 pr-3 text-slate-900 dark:text-white text-base font-bold font-mono focus:outline-none focus:border-blue-500"
+                          className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl py-2.5 pl-10 pr-3 text-slate-900 dark:text-white text-base font-bold font-mono ui-number focus:outline-none focus:border-blue-500"
                         />
                       </div>
                     </div>
-
                   </div>
 
                   {doubleCheckError && (
@@ -888,7 +905,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                   <div className="p-3 bg-slate-50 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500">Double-Checked Cash Count:</span>
-                      <strong className="font-mono text-sm font-bold text-slate-900 dark:text-white ui-number">{formatCurrency(activePrimaryCash)}</strong>
+                      <strong className="font-mono text-sm font-bold text-slate-900 dark:text-white ui-number">{formatCurrency(activePrimaryBase)}</strong>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500">Expected Cash in Drawer:</span>
@@ -897,7 +914,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
 
                     <div
                       className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs font-bold ${
-                        calculatedDifference === 0
+                        isZeroVariance
                           ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
                           : calculatedDifference > 0
                           ? 'bg-blue-50 border-blue-200 text-blue-800 dark:bg-blue-950/40 dark:text-blue-300'
@@ -908,7 +925,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                       <span className="font-mono text-sm ui-number">
                         {calculatedDifference > 0 ? '+' : ''}
                         {formatCurrency(calculatedDifference)}
-                        {calculatedDifference === 0
+                        {isZeroVariance
                           ? ' (Perfect Match)'
                           : calculatedDifference > 0
                           ? ' (Cash Overage)'
@@ -972,15 +989,13 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* STEP 4: LEDGER POSTING PREVIEW & SUPERVISOR SIGN-OFF */}
+              {/* STEP 4: LEDGER POSTING PREVIEW & SERVER CLOSE */}
               {reconStep === 4 && (
                 <form onSubmit={handleFinalReconciliationClose} className="space-y-4">
                   {/* Ledger Posting Card */}
-                  <div className="bg-slate-900 text-white p-4 rounded-xl space-y-2 border border-slate-800 shadow-md">
+                  <div className="bg-slate-900 text-white p-4 rounded-xl space-y-2.5 border border-slate-800 shadow-md">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs border-b border-slate-800 pb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-200">Reconciliation Preview</span>
-                      </div>
+                      <span className="font-bold text-slate-200">Reconciliation Summary</span>
                       <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                         SOURCE: POS_SESSION_RECONCILIATION
                       </span>
@@ -988,28 +1003,43 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1">
                       <div>
-                        <span className="text-slate-400 block">Variance Treatment:</span>
+                        <span className="text-slate-400 block">Variance Classification:</span>
                         <strong className="text-emerald-400 font-mono">
-                          {calculatedDifference < 0
-                            ? 'Cash Shortage Expense'
-                            : `POS Cash Drawer (${currentLocation.name})`}
+                          {varianceReason || (isZeroVariance ? 'Balanced' : 'Other')}
                         </strong>
                       </div>
                       <div>
-                        <span className="text-slate-400 block">Server Result:</span>
+                        <span className="text-slate-400 block">Accounting Treatment:</span>
                         <strong className="text-emerald-400 font-mono">
-                          {calculatedDifference > 0
+                          {calculatedDifference < 0
+                            ? 'Cash Shortage Expense'
+                            : calculatedDifference > 0
                             ? 'Cash Overage Income'
-                            : `POS Sales Clearing Account (${currentLocation.name})`}
+                            : `POS Cash Drawer (${activeLocationName})`}
                         </strong>
                       </div>
                     </div>
 
-                    <div className="flex justify-between items-center text-xs pt-2 border-t border-slate-800">
-                      <span className="text-slate-400">Counted / Variance Amount:</span>
-                      <strong className="text-base font-mono font-bold text-emerald-400 ui-number">
-                        {formatCurrency(Math.abs(calculatedDifference) > 0 ? Math.abs(calculatedDifference) : activePrimaryCash)}
-                      </strong>
+                    <div className="space-y-1.5 pt-2 border-t border-slate-800 text-xs">
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-400">Expected Register Cash:</span>
+                        <span className="font-mono font-semibold text-slate-200 ui-number">{formatCurrency(expectedCash)}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-400">Double-Checked Physical Count:</span>
+                        <strong className="font-mono font-bold text-white ui-number">{formatCurrency(activePrimaryBase)}</strong>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-400">Reconciliation Variance:</span>
+                        <strong
+                          className={`font-mono font-bold ui-number ${
+                            isZeroVariance ? 'text-emerald-400' : calculatedDifference > 0 ? 'text-sky-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {calculatedDifference > 0 ? '+' : ''}
+                          {formatCurrency(calculatedDifference)}
+                        </strong>
+                      </div>
                     </div>
                   </div>
 
@@ -1019,25 +1049,27 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                       <span>Server-Controlled Reconciliation</span>
                     </div>
                     <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                      Closing authorization, expected cash, counted cash, variance, and session state are validated and recorded by the POS server. This screen does not fabricate supervisor approval or ledger postings.
+                      Closing authorization, expected cash, counted cash, variance, and audit metadata are validated and persisted by the POS server.
                     </p>
                   </div>
 
                   <div className="flex flex-col-reverse sm:flex-row gap-2 pt-2">
                     <button
                       type="button"
+                      disabled={serverLoading}
                       onClick={() => setReconStep(3)}
-                      className="min-h-[44px] px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl font-medium transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                      className="min-h-[44px] px-4 py-2.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl font-medium transition-colors flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <ArrowLeft className="w-4 h-4" />
                       <span>Back</span>
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 min-h-[44px] py-3 px-4 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                      disabled={serverLoading}
+                      className="flex-1 min-h-[44px] py-3 px-4 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl font-bold transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <Lock className="w-4 h-4 shrink-0" />
-                      <span>Save Reconciliation & Close Register</span>
+                      <span>{serverLoading ? 'Closing Shift…' : 'Save Reconciliation & Close Register'}</span>
                     </button>
                   </div>
                 </form>
@@ -1053,13 +1085,14 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                 <div className="space-y-3 bg-slate-50 dark:bg-slate-800/80 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700">
                     <button
+                      type="button"
                       onClick={() => setViewHistoryShift(null)}
-                      className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+                      className="min-h-[44px] px-2 text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
                       <span>Back to Shift History List</span>
                     </button>
-                    <span className="font-mono text-[10px] text-slate-500">ID: {viewHistoryShift.id}</span>
+                    <span className="font-mono text-[10px] text-slate-500 truncate max-w-[160px]">ID: {viewHistoryShift.id}</span>
                   </div>
 
                   <div className="space-y-2 text-xs">
@@ -1073,40 +1106,53 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-500">Expected Cash:</span>
-                      <strong className="font-mono text-blue-600">{formatCurrency(viewHistoryShift.closingCashCalculated)}</strong>
+                      <strong className="font-mono text-blue-600 dark:text-blue-400 ui-number">{formatCurrency(viewHistoryShift.closingCashCalculated)}</strong>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-500">Actual Counted Cash:</span>
-                      <strong className="font-mono text-slate-900 dark:text-white">{formatCurrency(viewHistoryShift.closingCashActual || 0)}</strong>
+                      <strong className="font-mono text-slate-900 dark:text-white ui-number">{formatCurrency(viewHistoryShift.closingCashActual || 0)}</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Cash Paid-In / Paid-Out:</span>
+                      <strong className="font-mono text-slate-800 dark:text-slate-200 ui-number">
+                        +{formatCurrency(viewHistoryShift.cashInTotal || 0)} / -{formatCurrency(viewHistoryShift.cashOutTotal || 0)}
+                      </strong>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-500">Variance:</span>
-                      <strong className={`font-mono font-bold ${viewHistoryShift.cashDifference === 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      <strong className={`font-mono font-bold ui-number ${Math.abs(viewHistoryShift.cashDifference || 0) < 0.01 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
                         {formatCurrency(viewHistoryShift.cashDifference || 0)}
                       </strong>
                     </div>
+
                     {viewHistoryShift.reconciliation && (
-                      <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-2">
+                      <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1.5">
                         <p className="font-bold text-[11px] text-slate-700 dark:text-slate-300">Reconciliation Audit Trail:</p>
                         <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                          Verifier: <strong>{viewHistoryShift.reconciliation.verifierName}</strong>
+                          Verifier: <strong>{viewHistoryShift.reconciliation.verifierName || viewHistoryShift.closingActor || viewHistoryShift.cashierName}</strong>
                         </p>
                         <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                          Classification Reason: <strong className="text-blue-600">{viewHistoryShift.reconciliation.varianceReason}</strong>
+                          Classification Reason: <strong className="text-blue-600 dark:text-blue-400">{viewHistoryShift.reconciliation.varianceReason || 'Balanced'}</strong>
                         </p>
                         <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                          Supervisor Sign-Off: <strong>{viewHistoryShift.reconciliation.supervisorName}</strong>
+                          Closed / Approved By: <strong>{viewHistoryShift.closingActor || viewHistoryShift.reconciliation.supervisorName || 'Authorized Closer'}</strong>
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedReportShift(viewHistoryShift)}
-                          className="w-full mt-2 py-2 px-3 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
-                        >
-                          <FileText className="w-4 h-4" />
-                          <span>View & Print Reconciliation Report</span>
-                        </button>
+                        {viewHistoryShift.reconciliation.notes && (
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900/60 p-2 rounded-lg border border-slate-200 dark:border-slate-700">
+                            Notes: {viewHistoryShift.reconciliation.notes}
+                          </p>
+                        )}
                       </div>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReportShift(viewHistoryShift)}
+                      className="w-full min-h-[44px] mt-2 py-2.5 px-3 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
+                    >
+                      <FileText className="w-4 h-4 shrink-0" />
+                      <span>View & Print Reconciliation Report</span>
+                    </button>
                   </div>
                 </div>
               ) : (
@@ -1121,13 +1167,13 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                       <div className="p-4 text-center text-slate-500 text-xs">No past shift reconciliations recorded yet.</div>
                     ) : (
                       posShiftHistory.map((shift) => {
-                        const isBalanced = (shift.cashDifference || 0) === 0;
+                        const isBalanced = Math.abs(shift.cashDifference || 0) < 0.01;
                         return (
                           <button
                             key={shift.id}
                             type="button"
                             onClick={() => setViewHistoryShift(shift)}
-                            className="w-full p-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left text-xs"
+                            className="w-full min-h-[52px] p-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left text-xs"
                           >
                             <div className="space-y-0.5 min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -1145,7 +1191,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
                                   {formatCurrency(shift.closingCashActual || shift.closingCashCalculated)}
                                 </p>
                                 <span
-                                  className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ui-number ${
+                                  className={`inline-block px-2 py-0.5 rounded-lg text-[10px] font-bold ui-number ${
                                     isBalanced
                                       ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
                                       : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400'
@@ -1235,17 +1281,18 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-700 dark:text-slate-300 font-semibold">Opening Cash Float ($):</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-slate-400 font-bold">$</span>
+                <label className="block text-slate-700 dark:text-slate-300 font-semibold">Opening Cash Float ({currencyDisplaySymbol}):</label>
+                <div className="relative flex items-center">
+                  <span className="absolute left-3.5 text-slate-400 font-bold text-sm">{currencyDisplaySymbol}</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0"
                     required
                     value={openingCashInput}
                     onChange={(e) => setOpeningCashInput(e.target.value)}
-                    className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl py-2 pl-8 pr-3 text-slate-900 dark:text-white text-sm font-bold font-mono focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[44px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl py-2 pl-10 pr-3 text-slate-900 dark:text-white text-sm font-bold font-mono ui-number focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
@@ -1267,6 +1314,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ isOpen, onClose }) => {
       <CashMovementModal
         isOpen={showCashMovementModal}
         onClose={() => setShowCashMovementModal(false)}
+        onSuccess={() => void reloadActiveLocationSessions()}
       />
 
       <ReconciliationReportModal

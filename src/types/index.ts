@@ -501,6 +501,7 @@ export interface CashDenominations {
   twenties: number;
   tens: number;
   fives: number;
+  twos?: number;
   ones: number;
   coins: number;
 }
@@ -533,6 +534,7 @@ export interface PosShift {
   id: string;
   terminalId: string;
   cashierName: string;
+  closingActor?: string;
   openedAt: string;
   closedAt?: string;
   openingCash: number;

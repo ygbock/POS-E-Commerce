@@ -28,6 +28,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { useCommerce } from '../../context/CommerceContext';
+import { authClient } from '../../services/authClient';
 import { isPlatformRole } from '../platform/platformAccess';
 import { getPlatformNavigation } from '../platform/platformNavigation';
 
@@ -445,28 +446,70 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </div>
 
-            {/* Quick Switch to Storefront (Tenant Roles only) */}
-            {!isPlatform && (
+            {/* Quick Switch to Merchant Portal (Business Owner only) */}
+            {!isPlatform && (currentRole === 'Business Owner' || authClient.getUser()?.role === 'business_owner') && (
               <button
-                onClick={() => handleNavClick('storefront')}
-                className="w-full py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-850 text-slate-300 hover:text-white border border-slate-800 text-[11px] font-semibold transition-all flex items-center justify-between group"
+                id="btn-sidebar-merchant-portal"
+                type="button"
+                onClick={() => {
+                  if (setIsMobileOpen) setIsMobileOpen(false);
+                  window.location.assign('/business');
+                }}
+                title="Return to Merchant Portal (/business)"
+                className="w-full py-1.5 px-2.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 hover:text-white border border-indigo-500/30 text-[11px] font-semibold transition-all flex items-center justify-between group cursor-pointer"
               >
-                <div className="flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400 group-hover:rotate-12 transition-transform" />
-                  <span>Customer Storefront</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Building2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <span className="truncate">Merchant Portal</span>
                 </div>
-                <ExternalLink className="w-3 h-3 text-slate-500 group-hover:text-slate-300" />
+                <ExternalLink className="w-3 h-3 text-indigo-300 group-hover:text-white shrink-0" />
               </button>
             )}
+
+            {/* Quick Switch to Storefront (Tenant Roles only) */}
+            {!isPlatform && (() => {
+              const orgSlug = authClient.getUser()?.organizationSlug?.trim();
+              const storefrontHref = orgSlug && orgSlug !== 'default' ? `/store/${encodeURIComponent(orgSlug)}/` : '/store';
+              return (
+                <button
+                  id="btn-sidebar-customer-storefront"
+                  type="button"
+                  onClick={() => handleNavClick('storefront')}
+                  title={`Open storefront (${storefrontHref})`}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-850 text-slate-300 hover:text-white border border-slate-800 text-[11px] font-semibold transition-all flex items-center justify-between group"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400 group-hover:rotate-12 transition-transform shrink-0" />
+                    <span className="truncate">Customer Storefront</span>
+                  </div>
+                  <ExternalLink className="w-3 h-3 text-slate-500 group-hover:text-slate-300 shrink-0" />
+                </button>
+              );
+            })()}
           </div>
 
           {collapsed && (
             <div className="hidden lg:flex flex-col items-center gap-2">
+              {!isPlatform && (currentRole === 'Business Owner' || authClient.getUser()?.role === 'business_owner') && (
+                <button
+                  type="button"
+                  onClick={() => window.location.assign('/business')}
+                  className="w-8 h-8 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 flex items-center justify-center text-indigo-300 hover:text-white transition-colors cursor-pointer"
+                  title="Return to Merchant Portal (/business)"
+                >
+                  <Building2 className="w-4 h-4" />
+                </button>
+              )}
               {!isPlatform && (
                 <button
+                  type="button"
                   onClick={() => handleNavClick('storefront')}
                   className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 flex items-center justify-center text-amber-400 hover:text-amber-300 transition-colors"
-                  title="Open Customer Storefront"
+                  title={`Open Customer Storefront (${
+                    authClient.getUser()?.organizationSlug && authClient.getUser()?.organizationSlug !== 'default'
+                      ? `/store/${authClient.getUser()?.organizationSlug}/`
+                      : '/store'
+                  })`}
                 >
                   <Store className="w-4 h-4" />
                 </button>

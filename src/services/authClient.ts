@@ -15,6 +15,8 @@ export class PlatformMfaChallengeError extends Error {
 export interface AuthUser {
   id: string;
   organizationId?: string;
+  organizationSlug?: string;
+  organizationName?: string;
   email: string;
   name: string;
   role: string;

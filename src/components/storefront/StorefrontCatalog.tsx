@@ -207,21 +207,21 @@ export const StorefrontCatalog: React.FC<StorefrontCatalogProps> = (props) => {
           <div className="space-y-2">
             <div className="flex justify-between text-xs font-bold text-slate-600 dark:text-slate-400">
               <span>Max Price</span>
-              <span className="text-slate-900 dark:text-white">${maxPrice}</span>
+              <span className="text-slate-900 dark:text-white">{maxPrice >= 10000 ? '$10,000+' : `$${maxPrice}`}</span>
             </div>
             <input
               type="range"
               min="0"
-              max="1000"
-              step="25"
+              max="10000"
+              step="50"
               value={maxPrice}
               onChange={(e) => setMaxPrice(Number(e.target.value))}
               className="w-full accent-sky-500 bg-slate-100 dark:bg-slate-800"
             />
             <div className="flex justify-between text-[10px] text-slate-500">
               <span>$0</span>
-              <span>$500</span>
-              <span>$1,000+</span>
+              <span>$5,000</span>
+              <span>$10,000+</span>
             </div>
           </div>
 

@@ -35,6 +35,7 @@ import { createMerchantRouter } from './server/routes/merchantRoutes.ts';
 import { createMerchantStorePolicyRouter } from './server/routes/merchantStorePolicyRoutes.ts';
 import { PosService } from './server/services/posService.ts';
 import { OrderService, DomainError } from './server/services/orderService.ts';
+import { seedSampleCatalogForOrg } from './server/services/sampleCatalogSeeder.ts';
 import { startReservationExpiryWorker } from './server/inventory/reservationExpiryWorker.ts';
 import { startRecurringBillingWorker } from './server/services/recurringBillingService.ts';
 import {
@@ -137,6 +138,9 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!isProd || process.env.ALLOW_SEEDING_IN_PRODUCTION === 'true') {
           try {
             await authService.seedDefaultUsers();
+            if (!options.skipVite && process.env.NODE_ENV !== 'test') {
+              await seedSampleCatalogForOrg(db, 'org_default', 'system-seed');
+            }
             console.log(`[AbaCha DB] Seed users initialized successfully on startup.`);
           } catch (seedErr: any) {
             console.warn(`[AbaCha DB] Seed failed (non-blocking):`, seedErr.message);
@@ -910,10 +914,26 @@ export async function createApp(options: CreateAppOptions = {}) {
     }
   });
 
-  app.get('/api/auth/me', requireAuth(), (req: Request, res: Response) => {
+  app.get('/api/auth/me', requireAuth(), async (req: Request, res: Response) => {
+    let orgMeta: { slug?: string; name?: string } | undefined;
+    if (req.auth?.organizationId) {
+      try {
+        const orgRes = await db.query<{ slug: string; name: string }>(
+          'SELECT slug, name FROM organizations WHERE id = $1 LIMIT 1',
+          [req.auth.organizationId]
+        );
+        orgMeta = orgRes.rows[0];
+      } catch {
+        // Non-blocking fallback when organizations metadata is unavailable
+      }
+    }
     res.json({
       success: true,
-      data: req.auth,
+      data: {
+        ...req.auth,
+        ...(orgMeta?.slug ? { organizationSlug: orgMeta.slug } : {}),
+        ...(orgMeta?.name ? { organizationName: orgMeta.name } : {}),
+      },
     });
   });
 
@@ -1395,102 +1415,378 @@ export async function createApp(options: CreateAppOptions = {}) {
   // 4. MASTER PRODUCTS CRUD API (TENANT-ISOLATED & PERMISSION-PROTECTED)
   // ------------------------------------------------------------------
 
-  // GET /api/products - List products with tenant isolation
-  app.get('/api/products', (req: Request, res: Response) => {
-    if (req.auth && req.auth.organizationActive === false && !isPlatformRole(req.auth.role)) {
-      return res.status(403).json({
-        success: false,
-        error: {
-          code: 'TENANT_ACCESS_DENIED',
-          message: 'This organization is currently inactive.',
-        },
-      });
+  const toSlug = (value: string, fallback = 'item') =>
+    String(value || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || fallback;
+
+  const parseJsonArray = <T = any>(value: unknown): T[] => {
+    if (Array.isArray(value)) return value as T[];
+    if (typeof value === 'string') {
+      try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
     }
+    return [];
+  };
 
-    const { category, brand, search, channel, status, page = '1', limit = '100' } = req.query;
-
-    let result = [...masterProductsStore];
-
-    // Multi-tenant isolation:
-    // If authenticated and not super_admin, caller sees ONLY their organization's catalog.
-    // If unauthenticated public caller (e.g. storefront), caller sees default tenant's active catalog.
-    if (req.auth && req.auth.role !== 'super_admin') {
-      result = result.filter((p) => (p.organizationId || 'org_default') === req.auth!.organizationId);
-    } else if (!req.auth) {
-      result = result.filter((p) => (p.organizationId || 'org_default') === 'org_default' && p.status === 'active');
-    }
-
-    if (category && category !== 'All') {
-      result = result.filter((p) => p.category.toLowerCase() === (category as string).toLowerCase());
-    }
-
-    if (brand && brand !== 'All') {
-      result = result.filter((p) => p.brand.toLowerCase() === (brand as string).toLowerCase());
-    }
-
-    if (status && status !== 'All') {
-      result = result.filter((p) => p.status === status);
-    }
-
-    if (channel && channel !== 'All') {
-      if (channel === 'pos') result = result.filter((p) => p.channels?.pos);
-      if (channel === 'ecommerce') result = result.filter((p) => p.channels?.ecommerce);
-      if (channel === 'wholesale') result = result.filter((p) => p.channels?.wholesale);
-    }
-
-    if (search) {
-      const q = (search as string).toLowerCase();
-      result = result.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.id.toLowerCase().includes(q) ||
-          p.brand.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q) ||
-          p.variants.some((v) => v.sku.toLowerCase().includes(q) || v.barcode.toLowerCase().includes(q))
+  const ensureCategoryId = async (orgId: string, rawCategory?: string | null): Promise<string | null> => {
+    const clean = typeof rawCategory === 'string' ? rawCategory.trim() : '';
+    if (!clean) return null;
+    try {
+      const existing = await db.query<{ id: string }>(
+        `SELECT id FROM categories
+          WHERE organization_id = $1
+            AND (id = $2 OR slug = $2 OR LOWER(name) = LOWER($2))
+          LIMIT 1`,
+        [orgId, clean]
       );
+      if (existing.rows[0]?.id) return existing.rows[0].id;
+
+      const catId = `cat-${randomUUID().slice(0, 8)}`;
+      const baseSlug = toSlug(clean, 'category');
+      await db.query(
+        `INSERT INTO categories (id, organization_id, name, slug, description, subcategories, display_order, is_pos_quick_access)
+         VALUES ($1, $2, $3, $4, '', '[]'::jsonb, 0, TRUE)
+         ON CONFLICT (organization_id, slug) DO NOTHING`,
+        [catId, orgId, clean, baseSlug]
+      );
+      const reloaded = await db.query<{ id: string }>(
+        'SELECT id FROM categories WHERE organization_id = $1 AND (slug = $2 OR LOWER(name) = LOWER($3)) LIMIT 1',
+        [orgId, baseSlug, clean]
+      );
+      return reloaded.rows[0]?.id || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const ensureBrandId = async (orgId: string, rawBrand?: string | null): Promise<string | null> => {
+    const clean = typeof rawBrand === 'string' ? rawBrand.trim() : '';
+    if (!clean) return null;
+    try {
+      const existing = await db.query<{ id: string }>(
+        `SELECT id FROM brands
+          WHERE organization_id = $1
+            AND (id = $2 OR slug = $2 OR LOWER(name) = LOWER($2))
+          LIMIT 1`,
+        [orgId, clean]
+      );
+      if (existing.rows[0]?.id) return existing.rows[0].id;
+
+      const brandId = `brand-${randomUUID().slice(0, 8)}`;
+      const baseSlug = toSlug(clean, 'brand');
+      await db.query(
+        `INSERT INTO brands (id, organization_id, name, slug, is_active)
+         VALUES ($1, $2, $3, $4, TRUE)
+         ON CONFLICT (organization_id, slug) DO NOTHING`,
+        [brandId, orgId, clean, baseSlug]
+      );
+      const reloaded = await db.query<{ id: string }>(
+        'SELECT id FROM brands WHERE organization_id = $1 AND (slug = $2 OR LOWER(name) = LOWER($3)) LIMIT 1',
+        [orgId, baseSlug, clean]
+      );
+      return reloaded.rows[0]?.id || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const mapDbRowsToProducts = async (productRows: any[]): Promise<Product[]> => {
+    if (!productRows || productRows.length === 0) return [];
+    const productIds = productRows.map((row) => row.id);
+    const variantsRes = await db.query<any>(
+      `SELECT pv.id, pv.organization_id, pv.product_id, pv.sku, pv.barcode, pv.qr_code,
+              pv.name, pv.attributes, pv.cost_price::text, pv.retail_price::text,
+              pv.wholesale_price::text, pv.member_price::text, pv.min_selling_price::text,
+              pv.weight_kg, pv.dimensions, pv.low_stock_threshold, pv.image_url
+         FROM product_variants pv
+        WHERE pv.product_id = ANY($1::varchar[])
+        ORDER BY pv.name ASC`,
+      [productIds]
+    );
+
+    const variantIds = variantsRes.rows.map((v: any) => v.id);
+    const balancesByVariant = new Map<string, Record<string, number>>();
+    if (variantIds.length > 0) {
+      const balancesRes = await db.query<any>(
+        `SELECT variant_id, location_id,
+                available::text AS available_quantity,
+                on_hand::text AS on_hand_quantity
+           FROM inventory_balances
+          WHERE variant_id = ANY($1::varchar[])`,
+        [variantIds]
+      );
+      for (const bal of balancesRes.rows) {
+        const stockMap = balancesByVariant.get(bal.variant_id) || {};
+        const qty = Number(bal.available_quantity ?? bal.on_hand_quantity ?? 0);
+        stockMap[bal.location_id] = Number.isFinite(qty) ? qty : 0;
+        balancesByVariant.set(bal.variant_id, stockMap);
+      }
     }
 
-    const pageNum = parseInt(page as string, 10) || 1;
-    const limitNum = parseInt(limit as string, 10) || 100;
-    const startIndex = (pageNum - 1) * limitNum;
-    const paginated = result.slice(startIndex, startIndex + limitNum);
+    const variantsByProduct = new Map<string, any[]>();
+    for (const v of variantsRes.rows) {
+      const list = variantsByProduct.get(v.product_id) || [];
+      let attrs = v.attributes || {};
+      if (typeof attrs === 'string') {
+        try {
+          attrs = JSON.parse(attrs);
+        } catch {
+          attrs = {};
+        }
+      }
+      list.push({
+        id: v.id,
+        sku: v.sku,
+        barcode: v.barcode,
+        qrCode: v.qr_code || undefined,
+        name: v.name,
+        attributes: attrs,
+        costPrice: Number(v.cost_price || 0),
+        retailPrice: Number(v.retail_price || 0),
+        wholesalePrice: Number(v.wholesale_price ?? v.retail_price ?? 0),
+        memberPrice: Number(v.member_price ?? v.retail_price ?? 0),
+        minSellingPrice: Number(v.min_selling_price ?? v.cost_price ?? 0),
+        weightKg: v.weight_kg != null ? Number(v.weight_kg) : undefined,
+        dimensionsCm: v.dimensions || undefined,
+        stockByLocation: balancesByVariant.get(v.id) || {},
+        lowStockThreshold: Number(v.low_stock_threshold ?? 10),
+        image: v.image_url || undefined,
+        isActive: true,
+        trackInventory: true,
+      });
+      variantsByProduct.set(v.product_id, list);
+    }
 
-    res.json({
-      success: true,
-      count: paginated.length,
-      total: result.length,
-      page: pageNum,
-      totalPages: Math.ceil(result.length / limitNum),
-      data: paginated,
-    });
+    return productRows.map((p: any) => ({
+      id: p.id,
+      organizationId: p.organization_id,
+      name: p.name,
+      slug: p.slug,
+      brand: p.brand_name || 'Generic',
+      category: p.category_name || 'General',
+      subcategory: 'General',
+      description: p.description || '',
+      shortDescription: p.short_description || p.name,
+      unit: p.unit_code || 'pcs',
+      productType: p.product_type || 'standard',
+      status: p.status || 'active',
+      channels: {
+        pos: p.channels_pos !== false,
+        ecommerce: p.channels_ecommerce !== false,
+        wholesale: Boolean(p.channels_wholesale),
+      },
+      isBundle: Boolean(p.is_bundle),
+      bundleItems: parseJsonArray(p.bundle_items),
+      isComposite: Boolean(p.is_composite),
+      bomItems: parseJsonArray(p.bom_items),
+      assemblyLaborCost: p.assembly_labor_cost != null ? Number(p.assembly_labor_cost) : undefined,
+      isTrackSerial: Boolean(p.is_track_serial),
+      isTrackBatch: Boolean(p.is_track_batch),
+      taxRate: Number(p.tax_rate || 0),
+      rating: Number(p.rating || 5),
+      reviewCount: Number(p.review_count || 0),
+      tags: parseJsonArray<string>(p.tags),
+      images: parseJsonArray<string>(p.images),
+      featured: Boolean(p.featured),
+      compareAtPrice: p.compare_at_price != null ? Number(p.compare_at_price) : undefined,
+      salesCount: Number(p.sales_count || 0),
+      specifications: parseJsonArray(p.specifications),
+      variants: variantsByProduct.get(p.id) || [],
+      createdAt: p.created_at ? new Date(p.created_at).toISOString() : new Date().toISOString(),
+      updatedAt: p.updated_at ? new Date(p.updated_at).toISOString() : new Date().toISOString(),
+    }));
+  };
+
+  const loadDbProductsForOrg = async (orgId: string | null, onlyActive = false): Promise<Product[]> => {
+    try {
+      const conditions: string[] = [];
+      const params: any[] = [];
+      if (orgId) {
+        params.push(orgId);
+        conditions.push(`p.organization_id = $${params.length}`);
+      }
+      if (onlyActive) {
+        conditions.push(`p.status = 'active'`);
+      }
+      const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const res = await db.query<any>(
+        `SELECT p.*,
+                COALESCE(c.name, 'General') AS category_name,
+                COALESCE(b.name, 'Generic') AS brand_name
+           FROM products p
+           LEFT JOIN categories c ON c.id = p.category_id AND c.organization_id = p.organization_id
+           LEFT JOIN brands b ON b.id = p.brand_id AND b.organization_id = p.organization_id
+          ${whereClause}
+          ORDER BY p.created_at DESC`,
+        params
+      );
+      return await mapDbRowsToProducts(res.rows);
+    } catch {
+      return [];
+    }
+  };
+
+  const loadSingleDbProduct = async (idOrSlug: string): Promise<Product | null> => {
+    try {
+      const res = await db.query<any>(
+        `SELECT p.*,
+                COALESCE(c.name, 'General') AS category_name,
+                COALESCE(b.name, 'Generic') AS brand_name
+           FROM products p
+           LEFT JOIN categories c ON c.id = p.category_id AND c.organization_id = p.organization_id
+           LEFT JOIN brands b ON b.id = p.brand_id AND b.organization_id = p.organization_id
+          WHERE p.id = $1 OR p.slug = $1
+          LIMIT 1`,
+        [idOrSlug]
+      );
+      if (res.rows.length === 0) return null;
+      const mapped = await mapDbRowsToProducts(res.rows);
+      return mapped[0] || null;
+    } catch {
+      return null;
+    }
+  };
+
+  // GET /api/products - List products with tenant isolation (PostgreSQL authoritative + test fixture fallback)
+  app.get('/api/products', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (req.auth && req.auth.organizationActive === false && !isPlatformRole(req.auth.role)) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'TENANT_ACCESS_DENIED',
+            message: 'This organization is currently inactive.',
+          },
+        });
+      }
+
+      const { category, brand, search, channel, status, page = '1', limit = '100' } = req.query;
+
+      let targetOrg: string | null = 'org_default';
+      let onlyActive = false;
+
+      if (req.auth) {
+        if (req.query.orgId || req.query.organizationId) {
+          targetOrg = await resolveAuthorizedTenant(req, auditRepo, 'PRODUCT');
+        } else {
+          targetOrg = req.auth.organizationId;
+        }
+      } else {
+        targetOrg = 'org_default';
+        onlyActive = true;
+      }
+
+      const dbProducts = await loadDbProductsForOrg(targetOrg, onlyActive);
+
+      let memoryProducts = [...masterProductsStore];
+      if (targetOrg !== null) {
+        memoryProducts = memoryProducts.filter((p) => (p.organizationId || 'org_default') === targetOrg);
+      }
+      if (onlyActive) {
+        memoryProducts = memoryProducts.filter((p) => p.status === 'active');
+      }
+
+      // Database records take precedence over in-memory bootstrap records
+      const mergedMap = new Map<string, Product>();
+      for (const dbProd of dbProducts) {
+        mergedMap.set(dbProd.id, dbProd);
+      }
+      for (const memProd of memoryProducts) {
+        if (!mergedMap.has(memProd.id)) {
+          mergedMap.set(memProd.id, memProd);
+        }
+      }
+
+      let result = Array.from(mergedMap.values());
+
+      if (category && category !== 'All') {
+        result = result.filter((p) => (p.category || '').toLowerCase() === (category as string).toLowerCase());
+      }
+
+      if (brand && brand !== 'All') {
+        result = result.filter((p) => (p.brand || '').toLowerCase() === (brand as string).toLowerCase());
+      }
+
+      if (status && status !== 'All') {
+        result = result.filter((p) => p.status === status);
+      }
+
+      if (channel && channel !== 'All') {
+        if (channel === 'pos') result = result.filter((p) => p.channels?.pos);
+        if (channel === 'ecommerce') result = result.filter((p) => p.channels?.ecommerce);
+        if (channel === 'wholesale') result = result.filter((p) => p.channels?.wholesale);
+      }
+
+      if (search) {
+        const q = (search as string).toLowerCase();
+        result = result.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            p.id.toLowerCase().includes(q) ||
+            (p.brand || '').toLowerCase().includes(q) ||
+            (p.category || '').toLowerCase().includes(q) ||
+            p.variants.some((v) => v.sku.toLowerCase().includes(q) || v.barcode.toLowerCase().includes(q))
+        );
+      }
+
+      const pageNum = parseInt(page as string, 10) || 1;
+      const limitNum = parseInt(limit as string, 10) || 100;
+      const startIndex = (pageNum - 1) * limitNum;
+      const paginated = result.slice(startIndex, startIndex + limitNum);
+
+      res.json({
+        success: true,
+        count: paginated.length,
+        total: result.length,
+        page: pageNum,
+        totalPages: Math.ceil(result.length / limitNum),
+        data: paginated,
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // GET /api/products/:id - Single product view with tenant validation
-  app.get('/api/products/:id', (req: Request, res: Response) => {
-    const product = masterProductsStore.find((p) => p.id === req.params.id || p.slug === req.params.id);
-    if (!product) {
-      return res.status(404).json({ success: false, error: 'Product not found in master catalog' });
+  app.get('/api/products/:id', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const idOrSlug = String(req.params.id);
+      const product =
+        (await loadSingleDbProduct(idOrSlug)) ||
+        masterProductsStore.find((p) => p.id === idOrSlug || p.slug === idOrSlug);
+
+      if (!product) {
+        return res.status(404).json({ success: false, error: 'Product not found in master catalog' });
+      }
+
+      const productOrg = product.organizationId || 'org_default';
+
+      // Tenant boundary: If authenticated non-super_admin, accessing another org's product is forbidden
+      if (req.auth && req.auth.role !== 'super_admin' && productOrg !== req.auth.organizationId) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'TENANT_ACCESS_DENIED',
+            message: 'Cross-tenant resource access forbidden.',
+          },
+        });
+      }
+
+      // Public access only permits default tenant products
+      if (!req.auth && productOrg !== 'org_default') {
+        return res.status(404).json({ success: false, error: 'Product not found in master catalog' });
+      }
+
+      res.json({ success: true, data: product });
+    } catch (err) {
+      next(err);
     }
-
-    const productOrg = product.organizationId || 'org_default';
-
-    // Tenant boundary: If authenticated non-super_admin, accessing another org's product is forbidden
-    if (req.auth && req.auth.role !== 'super_admin' && productOrg !== req.auth.organizationId) {
-      return res.status(403).json({
-        success: false,
-        error: {
-          code: 'TENANT_ACCESS_DENIED',
-          message: 'Cross-tenant resource access forbidden.',
-        },
-      });
-    }
-
-    // Public access only permits default tenant products
-    if (!req.auth && productOrg !== 'org_default') {
-      return res.status(404).json({ success: false, error: 'Product not found in master catalog' });
-    }
-
-    res.json({ success: true, data: product });
   });
 
   // POST /api/products - Create product (Permission-protected, tenant-stamped)
@@ -1504,167 +1800,189 @@ export async function createApp(options: CreateAppOptions = {}) {
       try {
         const body = req.body;
         const id = `prod-${randomUUID().slice(0, 8)}`;
-        const slug = body.slug || body.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
         // Server-authoritative tenant assignment: stamped from authenticated context
         const authoritativeOrg = await resolveAuthorizedTenant(req, auditRepo, 'PRODUCT');
 
+        let slug = toSlug(body.slug || body.name, id);
+        try {
+          const slugCheck = await db.query<{ id: string }>(
+            'SELECT id FROM products WHERE organization_id = $1 AND slug = $2 LIMIT 1',
+            [authoritativeOrg, slug]
+          );
+          if (slugCheck.rows.length > 0) {
+            slug = `${slug}-${id.slice(-4)}`;
+          }
+        } catch {
+          // Non-blocking in degraded test setups
+        }
+
         // Subscription plan product limit enforcement (TASK-5.6.2)
-        const tenantProductsCount = masterProductsStore.filter((p) => (p.organizationId || 'org_default') === authoritativeOrg).length;
+        let tenantProductsCount = masterProductsStore.filter(
+          (p) => (p.organizationId || 'org_default') === authoritativeOrg
+        ).length;
+        try {
+          const dbCountRes = await db.query<{ cnt: number }>(
+            'SELECT COUNT(*)::int AS cnt FROM products WHERE organization_id = $1',
+            [authoritativeOrg]
+          );
+          tenantProductsCount = Math.max(tenantProductsCount, Number(dbCountRes.rows[0]?.cnt || 0));
+        } catch {
+          // ignore
+        }
         await subscriptionService.assertCanCreateProduct(authoritativeOrg, tenantProductsCount);
 
         const newProduct: Product = {
           id,
           organizationId: authoritativeOrg,
-        name: body.name,
-        slug,
-        brand: body.brand || 'Generic',
-        category: body.category || 'Electronics',
-        subcategory: body.subcategory || 'General',
-        description: body.description || '',
-        shortDescription: body.shortDescription || body.name,
-        unit: body.unit || 'pcs',
-        productType: body.productType || 'standard',
-        status: body.status || 'active',
-        channels: body.channels || { pos: true, ecommerce: true, wholesale: false },
-        taxRate: body.taxRate ?? 10,
-        rating: body.rating || 5.0,
-        reviewCount: body.reviewCount || 0,
-        tags: body.tags || [],
-        images: body.images || ['https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80'],
-        variants:
-          body.variants && body.variants.length > 0
-            ? body.variants.map((v: any, idx: number) => ({
-                id: `var-${id}-${idx + 1}`,
-                sku: v.sku || `SKU-${id.toUpperCase()}-${idx + 1}`,
-                barcode: v.barcode || `8809${randomInt(10000000, 99999999)}`,
-                name: v.name || 'Variant',
-                attributes: v.attributes || {},
-                costPrice: v.costPrice || '0.00',
-                retailPrice: v.retailPrice || '100.00',
-                wholesalePrice: v.wholesalePrice || v.retailPrice || '80.00',
-                memberPrice: v.memberPrice || v.retailPrice || '90.00',
-                minSellingPrice: v.minSellingPrice || v.retailPrice || '70.00',
-                weightKg: v.weightKg,
-                dimensionsCm: v.dimensionsCm,
-                unit: v.unit,
-                stockByLocation: v.stockByLocation || {},
-                lowStockThreshold: v.lowStockThreshold || 10,
-                image: v.image,
-                isActive: v.isActive !== false,
-                trackInventory: v.trackInventory !== false,
-              }))
-            : [
-                {
-                  id: `var-${id}-default`,
-                  sku: body.sku || `SKU-${id.toUpperCase()}`,
-                  barcode: body.barcode || `8809${randomInt(10000000, 99999999)}`,
-                  name: 'Default Variant',
-                  attributes: { Standard: 'Default' },
-                  costPrice: body.costPrice || '0.00',
-                  retailPrice: body.retailPrice || '100.00',
-                  wholesalePrice: body.wholesalePrice || body.retailPrice || '80.00',
-                  memberPrice: body.memberPrice || body.retailPrice || '90.00',
-                  minSellingPrice: body.minSellingPrice || body.retailPrice || '70.00',
-                  stockByLocation: body.stockByLocation || {
-                    'loc-main-wh': 50,
-                    'loc-store-downtown': 25,
-                    'loc-branch-north': 15,
-                    'loc-dist-center': 100,
+          name: body.name,
+          slug,
+          brand: body.brand || 'Generic',
+          category: body.category || 'Electronics',
+          subcategory: body.subcategory || 'General',
+          description: body.description || '',
+          shortDescription: body.shortDescription || body.name,
+          unit: body.unit || 'pcs',
+          productType: body.productType || 'standard',
+          status: body.status || 'active',
+          channels: body.channels || { pos: true, ecommerce: true, wholesale: false },
+          isBundle: Boolean(body.isBundle),
+          bundleItems: body.bundleItems || [],
+          isComposite: Boolean(body.isComposite),
+          bomItems: body.bomItems || [],
+          assemblyLaborCost: body.assemblyLaborCost,
+          isTrackSerial: Boolean(body.isTrackSerial),
+          isTrackBatch: Boolean(body.isTrackBatch),
+          featured: Boolean(body.featured),
+          compareAtPrice: body.compareAtPrice,
+          specifications: body.specifications || [],
+          taxRate: body.taxRate ?? 10,
+          rating: body.rating || 5.0,
+          reviewCount: body.reviewCount || 0,
+          tags: body.tags || [],
+          images: body.images || ['https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80'],
+          variants:
+            body.variants && body.variants.length > 0
+              ? body.variants.map((v: any, idx: number) => ({
+                  id: `var-${id}-${idx + 1}`,
+                  sku: v.sku || `SKU-${id.toUpperCase()}-${idx + 1}`,
+                  barcode: v.barcode || `8809${randomInt(10000000, 99999999)}`,
+                  name: v.name || 'Variant',
+                  attributes: v.attributes || {},
+                  costPrice: v.costPrice || '0.00',
+                  retailPrice: v.retailPrice || '100.00',
+                  wholesalePrice: v.wholesalePrice || v.retailPrice || '80.00',
+                  memberPrice: v.memberPrice || v.retailPrice || '90.00',
+                  minSellingPrice: v.minSellingPrice || v.retailPrice || '70.00',
+                  weightKg: v.weightKg,
+                  dimensionsCm: v.dimensionsCm,
+                  unit: v.unit,
+                  stockByLocation: v.stockByLocation || {},
+                  lowStockThreshold: v.lowStockThreshold || 10,
+                  image: v.image,
+                  isActive: v.isActive !== false,
+                  trackInventory: v.trackInventory !== false,
+                }))
+              : [
+                  {
+                    id: `var-${id}-default`,
+                    sku: body.sku || `SKU-${id.toUpperCase()}`,
+                    barcode: body.barcode || `8809${randomInt(10000000, 99999999)}`,
+                    name: 'Default Variant',
+                    attributes: { Standard: 'Default' },
+                    costPrice: body.costPrice || '0.00',
+                    retailPrice: body.retailPrice || '100.00',
+                    wholesalePrice: body.wholesalePrice || body.retailPrice || '80.00',
+                    memberPrice: body.memberPrice || body.retailPrice || '90.00',
+                    minSellingPrice: body.minSellingPrice || body.retailPrice || '70.00',
+                    stockByLocation: body.stockByLocation || {
+                      'loc-main-wh': 50,
+                      'loc-store-downtown': 25,
+                      'loc-branch-north': 15,
+                      'loc-dist-center': 100,
+                    },
+                    lowStockThreshold: body.lowStockThreshold || 10,
                   },
-                  lowStockThreshold: body.lowStockThreshold || 10,
-                },
-              ],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
+                ],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
 
-      // Persist the catalog record in PostgreSQL as the authoritative storefront source.
-      // The legacy in-memory store remains populated during the migration window for
-      // existing POS/catalog consumers, but tenant storefront data is no longer ephemeral.
-      const categoryId = body.categoryId || (
-        body.category
-          ? (await db.query<{ id: string }>(
-              'SELECT id FROM categories WHERE organization_id = $1 AND (id = $2 OR slug = $2 OR LOWER(name) = LOWER($2)) LIMIT 1',
-              [authoritativeOrg, body.category]
-            )).rows[0]?.id
-          : undefined
-      );
-      const brandId = body.brandId || (
-        body.brand
-          ? (await db.query<{ id: string }>(
-              'SELECT id FROM brands WHERE organization_id = $1 AND (id = $2 OR slug = $2 OR LOWER(name) = LOWER($2)) LIMIT 1',
-              [authoritativeOrg, body.brand]
-            )).rows[0]?.id
-          : undefined
-      );
+        // Ensure category & brand records exist in PostgreSQL for the tenant so
+        // storefront category/brand filters immediately stay in sync.
+        const [categoryId, brandId] = await Promise.all([
+          ensureCategoryId(authoritativeOrg, body.categoryId || body.category),
+          ensureBrandId(authoritativeOrg, body.brandId || body.brand),
+        ]);
 
-      await catalogRepo.createProductWithVariants({
-        id,
-        organization_id: authoritativeOrg,
-        category_id: categoryId || null,
-        brand_id: brandId || null,
-        name: newProduct.name,
-        slug: newProduct.slug,
-        description: newProduct.description,
-        short_description: newProduct.shortDescription,
-        unit_code: newProduct.unit,
-        product_type: newProduct.productType,
-        status: newProduct.status,
-        channels_pos: newProduct.channels.pos,
-        channels_ecommerce: newProduct.channels.ecommerce,
-        channels_wholesale: newProduct.channels.wholesale,
-        is_bundle: newProduct.isBundle,
-        bundle_items: newProduct.bundleItems,
-        is_composite: newProduct.isComposite,
-        bom_items: newProduct.bomItems,
-        assembly_labor_cost: newProduct.assemblyLaborCost,
-        is_track_serial: newProduct.isTrackSerial,
-        is_track_batch: newProduct.isTrackBatch,
-        tax_rate: newProduct.taxRate,
-        rating: newProduct.rating,
-        review_count: newProduct.reviewCount,
-        tags: newProduct.tags,
-        images: newProduct.images,
-        featured: newProduct.featured,
-        sales_count: newProduct.salesCount,
-        specifications: newProduct.specifications,
-      }, newProduct.variants.map((variant) => ({
-        id: variant.id,
-        organization_id: authoritativeOrg,
-        product_id: id,
-        sku: variant.sku,
-        barcode: variant.barcode,
-        name: variant.name,
-        attributes: variant.attributes,
-        cost_price: String(variant.costPrice),
-        retail_price: String(variant.retailPrice),
-        wholesale_price: String(variant.wholesalePrice),
-        member_price: String(variant.memberPrice),
-        min_selling_price: String(variant.minSellingPrice),
-        weight_kg: variant.weightKg,
-        dimensions: variant.dimensionsCm,
-        low_stock_threshold: variant.lowStockThreshold,
-        image_url: variant.image,
-      })));
+        await catalogRepo.createProductWithVariants(
+          {
+            id,
+            organization_id: authoritativeOrg,
+            category_id: categoryId,
+            brand_id: brandId,
+            name: newProduct.name,
+            slug: newProduct.slug,
+            description: newProduct.description,
+            short_description: newProduct.shortDescription,
+            unit_code: newProduct.unit,
+            product_type: newProduct.productType,
+            status: newProduct.status,
+            channels_pos: newProduct.channels.pos,
+            channels_ecommerce: newProduct.channels.ecommerce,
+            channels_wholesale: newProduct.channels.wholesale,
+            is_bundle: newProduct.isBundle,
+            bundle_items: newProduct.bundleItems,
+            is_composite: newProduct.isComposite,
+            bom_items: newProduct.bomItems,
+            assembly_labor_cost: newProduct.assemblyLaborCost,
+            is_track_serial: newProduct.isTrackSerial,
+            is_track_batch: newProduct.isTrackBatch,
+            tax_rate: newProduct.taxRate,
+            rating: newProduct.rating,
+            review_count: newProduct.reviewCount,
+            tags: newProduct.tags,
+            images: newProduct.images,
+            featured: newProduct.featured,
+            compare_at_price: newProduct.compareAtPrice,
+            sales_count: newProduct.salesCount,
+            specifications: newProduct.specifications,
+          },
+          newProduct.variants.map((variant) => ({
+            id: variant.id,
+            organization_id: authoritativeOrg,
+            product_id: id,
+            sku: variant.sku,
+            barcode: variant.barcode,
+            name: variant.name,
+            attributes: variant.attributes,
+            cost_price: String(variant.costPrice),
+            retail_price: String(variant.retailPrice),
+            wholesale_price: String(variant.wholesalePrice),
+            member_price: String(variant.memberPrice),
+            min_selling_price: String(variant.minSellingPrice),
+            weight_kg: variant.weightKg,
+            dimensions: variant.dimensionsCm,
+            low_stock_threshold: variant.lowStockThreshold,
+            image_url: variant.image,
+          }))
+        );
 
-      // Keep the transitional in-memory catalog in sync only after the
-      // authoritative database write succeeds.
-      masterProductsStore.unshift(newProduct);
+        masterProductsStore.unshift(newProduct);
 
-      syncAuditLogs.push({
-        id: `sync-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        action: 'CREATE_PRODUCT',
-        target: `Product: ${newProduct.name} (${newProduct.id})`,
-        affectedModules: ['POS Terminal', 'E-commerce Storefront', 'Multi-Branch Inventory'],
-        status: 'SYNCED',
-        actorId: req.auth!.userId,
-        actorRole: req.auth!.role,
-        organizationId: req.auth!.organizationId,
-      });
+        syncAuditLogs.push({
+          id: `sync-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          action: 'CREATE_PRODUCT',
+          target: `Product: ${newProduct.name} (${newProduct.id})`,
+          affectedModules: ['POS Terminal', 'E-commerce Storefront', 'Multi-Branch Inventory'],
+          status: 'SYNCED',
+          actorId: req.auth!.userId,
+          actorRole: req.auth!.role,
+          organizationId: req.auth!.organizationId,
+        });
 
-      res.status(201).json({ success: true, message: 'Product created successfully in Master Catalog', data: newProduct });
+        res.status(201).json({ success: true, message: 'Product created successfully in Master Catalog', data: newProduct });
       } catch (err) {
         next(err);
       }
@@ -1680,14 +1998,16 @@ export async function createApp(options: CreateAppOptions = {}) {
     validateBody((b: any) => validateProductPayload(b, true)),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const index = masterProductsStore.findIndex((p) => p.id === req.params.id);
-        if (index === -1) {
+        const productId = String(req.params.id);
+        const index = masterProductsStore.findIndex((p) => p.id === productId);
+        const dbExisting = index === -1 ? await loadSingleDbProduct(productId) : null;
+        const existing = index !== -1 ? masterProductsStore[index] : dbExisting;
+
+        if (!existing) {
           return res.status(404).json({ success: false, error: 'Product not found in master catalog' });
         }
 
-        const existing = masterProductsStore[index];
         const existingOrg = existing.organizationId || 'org_default';
-
         const orgId = await resolveAuthorizedTenant(req, auditRepo, 'PRODUCT');
 
         // Enforce tenant boundary: cannot modify another tenant's product
@@ -1701,103 +2021,99 @@ export async function createApp(options: CreateAppOptions = {}) {
           });
         }
 
-      const updated: Product = {
-        ...existing,
-        ...req.body,
-        id: existing.id,
-        organizationId: existing.organizationId,
-        updatedAt: new Date().toISOString(),
-      };
+        const updated: Product = {
+          ...existing,
+          ...req.body,
+          id: existing.id,
+          organizationId: existing.organizationId,
+          updatedAt: new Date().toISOString(),
+        };
 
-      const [categoryLookup, brandLookup] = await Promise.all([
-        db.query<{ id: string }>(
-          `SELECT id FROM categories
-             WHERE organization_id = $1
-               AND (id = $2 OR slug = $2 OR LOWER(name) = LOWER($2))
-             LIMIT 1`,
-          [orgId, updated.category]
-        ),
-        db.query<{ id: string }>(
-          `SELECT id FROM brands
-             WHERE organization_id = $1
-               AND (id = $2 OR slug = $2 OR LOWER(name) = LOWER($2))
-             LIMIT 1`,
-          [orgId, updated.brand]
-        ),
-      ]);
+        const [categoryId, brandId] = await Promise.all([
+          ensureCategoryId(orgId, updated.category),
+          ensureBrandId(orgId, updated.brand),
+        ]);
 
-      const persisted = await catalogRepo.updateProductWithVariants(
-        {
-          id: updated.id,
-          organization_id: orgId,
-          category_id: categoryLookup.rows[0]?.id || null,
-          brand_id: brandLookup.rows[0]?.id || null,
-          name: updated.name,
-          slug: updated.slug,
-          description: updated.description,
-          short_description: updated.shortDescription,
-          unit_code: updated.unit,
-          product_type: updated.productType,
-          status: updated.status,
-          channels_pos: updated.channels?.pos,
-          channels_ecommerce: updated.channels?.ecommerce,
-          channels_wholesale: updated.channels?.wholesale,
-          is_bundle: updated.isBundle,
-          bundle_items: updated.bundleItems,
-          is_composite: updated.isComposite,
-          bom_items: updated.bomItems,
-          assembly_labor_cost: updated.assemblyLaborCost,
-          is_track_serial: updated.isTrackSerial,
-          is_track_batch: updated.isTrackBatch,
-          tax_rate: updated.taxRate,
-          tags: updated.tags,
-          images: updated.images,
-          featured: updated.featured,
-          compare_at_price: updated.compareAtPrice,
-          specifications: updated.specifications,
-        },
-        (updated.variants || []).map((variant: any) => ({
-          id: variant.id,
-          organization_id: orgId,
-          product_id: updated.id,
-          sku: variant.sku,
-          barcode: variant.barcode,
-          qr_code: variant.qrCode,
-          name: variant.name,
-          attributes: variant.attributes,
-          cost_price: Number(variant.costPrice).toFixed(2),
-          retail_price: Number(variant.retailPrice).toFixed(2),
-          wholesale_price: Number(variant.wholesalePrice).toFixed(2),
-          member_price: Number(variant.memberPrice).toFixed(2),
-          min_selling_price: Number(variant.minSellingPrice).toFixed(2),
-          weight_kg: variant.weightKg,
-          dimensions: variant.dimensionsCm,
-          low_stock_threshold: variant.lowStockThreshold,
-          image_url: variant.image,
-        }))
-      );
-      // Preserve server-authoritative inventory maps; this product update never writes stock quantities.
-      updated.variants = (updated.variants || []).map((variant: any) => {
-        const persistedVariant = persisted.variants.find((candidate) => candidate.id === variant.id);
-        return persistedVariant
-          ? { ...variant, id: persistedVariant.id }
-          : variant;
-      });
-      masterProductsStore[index] = updated;
+        const persisted = await catalogRepo.updateProductWithVariants(
+          {
+            id: updated.id,
+            organization_id: orgId,
+            category_id: categoryId,
+            brand_id: brandId,
+            name: updated.name,
+            slug: updated.slug,
+            description: updated.description,
+            short_description: updated.shortDescription,
+            unit_code: updated.unit,
+            product_type: updated.productType,
+            status: updated.status,
+            channels_pos: updated.channels?.pos,
+            channels_ecommerce: updated.channels?.ecommerce,
+            channels_wholesale: updated.channels?.wholesale,
+            is_bundle: updated.isBundle,
+            bundle_items: updated.bundleItems,
+            is_composite: updated.isComposite,
+            bom_items: updated.bomItems,
+            assembly_labor_cost: updated.assemblyLaborCost,
+            is_track_serial: updated.isTrackSerial,
+            is_track_batch: updated.isTrackBatch,
+            tax_rate: updated.taxRate,
+            tags: updated.tags,
+            images: updated.images,
+            featured: updated.featured,
+            compare_at_price: updated.compareAtPrice,
+            specifications: updated.specifications,
+          },
+          (updated.variants || []).map((variant: any) => ({
+            id: variant.id,
+            organization_id: orgId,
+            product_id: updated.id,
+            sku: variant.sku,
+            barcode: variant.barcode,
+            qr_code: variant.qrCode,
+            name: variant.name,
+            attributes: variant.attributes,
+            cost_price: Number(variant.costPrice).toFixed(2),
+            retail_price: Number(variant.retailPrice).toFixed(2),
+            wholesale_price: Number(variant.wholesalePrice ?? variant.retailPrice).toFixed(2),
+            member_price: Number(variant.memberPrice ?? variant.retailPrice).toFixed(2),
+            min_selling_price: Number(variant.minSellingPrice ?? variant.costPrice).toFixed(2),
+            weight_kg: variant.weightKg,
+            dimensions: variant.dimensionsCm,
+            low_stock_threshold: variant.lowStockThreshold,
+            image_url: variant.image,
+          }))
+        );
 
-      syncAuditLogs.push({
-        id: `sync-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        action: 'UPDATE_PRODUCT',
-        target: `Product: ${updated.name} (${updated.id})`,
-        affectedModules: ['POS Terminal', 'E-commerce Storefront', 'Multi-Branch Inventory'],
-        status: 'SYNCED',
-        actorId: req.auth!.userId,
-        actorRole: req.auth!.role,
-        organizationId: req.auth!.organizationId,
-      });
+        // Preserve server-authoritative inventory maps; this product update never writes stock quantities.
+        const refreshedFromDb = await loadSingleDbProduct(updated.id);
+        const finalProduct = refreshedFromDb || {
+          ...updated,
+          variants: (updated.variants || []).map((variant: any) => {
+            const persistedVariant = persisted.variants.find((candidate) => candidate.id === variant.id);
+            return persistedVariant ? { ...variant, id: persistedVariant.id } : variant;
+          }),
+        };
 
-      res.json({ success: true, message: 'Master Product updated successfully', data: updated });
+        if (index !== -1) {
+          masterProductsStore[index] = finalProduct;
+        } else {
+          masterProductsStore.unshift(finalProduct);
+        }
+
+        syncAuditLogs.push({
+          id: `sync-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          action: 'UPDATE_PRODUCT',
+          target: `Product: ${finalProduct.name} (${finalProduct.id})`,
+          affectedModules: ['POS Terminal', 'E-commerce Storefront', 'Multi-Branch Inventory'],
+          status: 'SYNCED',
+          actorId: req.auth!.userId,
+          actorRole: req.auth!.role,
+          organizationId: req.auth!.organizationId,
+        });
+
+        res.json({ success: true, message: 'Master Product updated successfully', data: finalProduct });
       } catch (err) {
         next(err);
       }
@@ -1812,14 +2128,16 @@ export async function createApp(options: CreateAppOptions = {}) {
     requireTenantAccess(),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const index = masterProductsStore.findIndex((p) => p.id === req.params.id);
-        if (index === -1) {
+        const productId = String(req.params.id);
+        const index = masterProductsStore.findIndex((p) => p.id === productId);
+        const dbExisting = index === -1 ? await loadSingleDbProduct(productId) : null;
+        const existing = index !== -1 ? masterProductsStore[index] : dbExisting;
+
+        if (!existing) {
           return res.status(404).json({ success: false, error: 'Product not found' });
         }
 
-        const existing = masterProductsStore[index];
         const existingOrg = existing.organizationId || 'org_default';
-
         const orgId = await resolveAuthorizedTenant(req, auditRepo, 'PRODUCT');
 
         // Enforce tenant boundary: cannot delete another tenant's product
@@ -1833,21 +2151,61 @@ export async function createApp(options: CreateAppOptions = {}) {
           });
         }
 
-      const removed = masterProductsStore.splice(index, 1)[0];
+        let archived = false;
+        try {
+          await db.withTransaction(async (tx) => {
+            await tx.query(
+              'DELETE FROM product_variants WHERE product_id = $1 AND organization_id = $2',
+              [productId, orgId]
+            );
+            await tx.query(
+              'DELETE FROM products WHERE id = $1 AND organization_id = $2',
+              [productId, orgId]
+            );
+          });
+        } catch (dbErr: any) {
+          const sqlCode = dbErr?.code || dbErr?.cause?.code;
+          if (sqlCode === '23503' || sqlCode === '23001') {
+            archived = true;
+            await db.query(
+              `UPDATE products
+                  SET status = 'discontinued',
+                      channels_pos = FALSE,
+                      channels_ecommerce = FALSE,
+                      channels_wholesale = FALSE,
+                      updated_at = NOW()
+                WHERE id = $1 AND organization_id = $2`,
+              [productId, orgId]
+            );
+          } else {
+            throw dbErr;
+          }
+        }
 
-      syncAuditLogs.push({
-        id: `sync-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        action: 'DELETE_PRODUCT',
-        target: `Product: ${removed.name} (${removed.id})`,
-        affectedModules: ['POS Terminal', 'E-commerce Storefront', 'Multi-Branch Inventory'],
-        status: 'SYNCED',
-        actorId: req.auth!.userId,
-        actorRole: req.auth!.role,
-        organizationId: req.auth!.organizationId,
-      });
+        if (index !== -1) {
+          masterProductsStore.splice(index, 1);
+        }
 
-      res.json({ success: true, message: 'Product deleted from Master Catalog', deletedId: req.params.id });
+        syncAuditLogs.push({
+          id: `sync-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          action: archived ? 'DISCONTINUE_PRODUCT' : 'DELETE_PRODUCT',
+          target: `Product: ${existing.name} (${existing.id})`,
+          affectedModules: ['POS Terminal', 'E-commerce Storefront', 'Multi-Branch Inventory'],
+          status: 'SYNCED',
+          actorId: req.auth!.userId,
+          actorRole: req.auth!.role,
+          organizationId: req.auth!.organizationId,
+        });
+
+        res.json({
+          success: true,
+          archived,
+          message: archived
+            ? 'Product has transaction history and was discontinued across POS & Storefront'
+            : 'Product deleted from Master Catalog',
+          deletedId: productId,
+        });
       } catch (err) {
         next(err);
       }
@@ -2237,13 +2595,48 @@ export async function createApp(options: CreateAppOptions = {}) {
   // ------------------------------------------------------------------
   // 7. MASTER CATEGORIES & BRANDS ENDPOINTS
   // ------------------------------------------------------------------
-  app.get('/api/categories', (req: Request, res: Response) => {
-    const callerOrg = req.auth?.organizationId;
-    const isSuperAdmin = req.auth?.role === 'super_admin';
-    const filtered = isSuperAdmin
-      ? masterCategoriesStore
-      : masterCategoriesStore.filter((c) => c.organizationId === callerOrg);
-    res.json({ success: true, count: filtered.length, data: filtered });
+  app.get('/api/categories', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const targetOrg = req.auth
+        ? (req.query.orgId || req.query.organizationId
+            ? await resolveAuthorizedTenant(req, auditRepo, 'CATEGORY')
+            : req.auth.organizationId)
+        : 'org_default';
+
+      let dbRows: any[] = [];
+      try {
+        dbRows = await catalogRepo.listCategories(targetOrg);
+      } catch {
+        dbRows = [];
+      }
+
+      const dbMapped: Category[] = dbRows.map((c: any) => ({
+        id: c.id,
+        organizationId: c.organization_id,
+        name: c.name,
+        slug: c.slug,
+        description: c.description || '',
+        iconName: c.icon_name || undefined,
+        accentColor: c.accent_color || undefined,
+        subcategories: parseJsonArray<string>(c.subcategories),
+        displayOrder: Number(c.display_order || 0),
+        isPosQuickAccess: Boolean(c.is_pos_quick_access),
+      }));
+
+      const memFiltered = masterCategoriesStore.filter(
+        (c) => (c.organizationId || 'org_default') === targetOrg
+      );
+
+      const merged = new Map<string, Category>();
+      for (const c of dbMapped) merged.set(c.id, c);
+      for (const c of memFiltered) {
+        if (!merged.has(c.id)) merged.set(c.id, c);
+      }
+      const data = Array.from(merged.values());
+      res.json({ success: true, count: data.length, data });
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.post(
@@ -2255,27 +2648,41 @@ export async function createApp(options: CreateAppOptions = {}) {
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const body = req.body;
+        const orgId = await resolveAuthorizedTenant(req, auditRepo, 'CATEGORY');
+        const baseSlug = toSlug(body.slug || body.name) || `category-${randomUUID().slice(0, 6)}`;
+        let uniqueSlug = baseSlug;
+        const slugCollision = await db.query<{ id: string }>(
+          'SELECT id FROM categories WHERE organization_id = $1 AND slug = $2 LIMIT 1',
+          [orgId, baseSlug]
+        );
+        if (slugCollision.rows.length > 0) {
+          uniqueSlug = `${baseSlug}-${randomUUID().slice(0, 4)}`;
+        }
         const newCat: Category = {
-        id: `cat-${randomUUID().slice(0, 8)}`,
-        organizationId: req.auth!.organizationId,
-        name: body.name,
-        slug: body.slug || body.name.toLowerCase().replace(/[^a-z0-9]/g, '-'),
-        description: body.description || '',
-        subcategories: body.subcategories || [],
-        displayOrder: body.displayOrder || masterCategoriesStore.length + 1,
-        isPosQuickAccess: body.isPosQuickAccess || false,
-      };
-      await catalogRepo.createCategory({
-        id: newCat.id,
-        organization_id: req.auth!.organizationId,
-        name: newCat.name,
-        slug: newCat.slug,
-        description: newCat.description,
-        subcategories: newCat.subcategories,
-        display_order: newCat.displayOrder,
-        is_pos_quick_access: newCat.isPosQuickAccess,
-      });
-      masterCategoriesStore.push(newCat);
+          id: `cat-${randomUUID().slice(0, 8)}`,
+          organizationId: orgId,
+          name: body.name,
+          slug: uniqueSlug,
+          description: body.description || '',
+          iconName: body.iconName || undefined,
+          accentColor: body.accentColor || undefined,
+          subcategories: body.subcategories || [],
+          displayOrder: body.displayOrder || masterCategoriesStore.length + 1,
+          isPosQuickAccess: body.isPosQuickAccess || false,
+        };
+        await catalogRepo.createCategory({
+          id: newCat.id,
+          organization_id: orgId,
+          name: newCat.name,
+          slug: newCat.slug,
+          description: newCat.description,
+          icon_name: newCat.iconName || null,
+          accent_color: newCat.accentColor || null,
+          subcategories: newCat.subcategories,
+          display_order: newCat.displayOrder,
+          is_pos_quick_access: newCat.isPosQuickAccess,
+        });
+        masterCategoriesStore.push(newCat);
         res.status(201).json({ success: true, data: newCat });
       } catch (err) {
         next(err);
@@ -2283,13 +2690,47 @@ export async function createApp(options: CreateAppOptions = {}) {
     }
   );
 
-  app.get('/api/brands', (req: Request, res: Response) => {
-    const callerOrg = req.auth?.organizationId;
-    const isSuperAdmin = req.auth?.role === 'super_admin';
-    const filtered = isSuperAdmin
-      ? masterBrandsStore
-      : masterBrandsStore.filter((b) => b.organizationId === callerOrg);
-    res.json({ success: true, count: filtered.length, data: filtered });
+  app.get('/api/brands', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const targetOrg = req.auth
+        ? (req.query.orgId || req.query.organizationId
+            ? await resolveAuthorizedTenant(req, auditRepo, 'BRAND')
+            : req.auth.organizationId)
+        : 'org_default';
+
+      let dbRows: any[] = [];
+      try {
+        dbRows = await catalogRepo.listBrands(targetOrg);
+      } catch {
+        dbRows = [];
+      }
+
+      const dbMapped: Brand[] = dbRows.map((b: any) => ({
+        id: b.id,
+        organizationId: b.organization_id,
+        name: b.name,
+        slug: b.slug,
+        logoUrl: b.logo_url || undefined,
+        countryOfOrigin: b.country_of_origin || undefined,
+        website: b.website || undefined,
+        description: b.description || undefined,
+        isActive: b.is_active !== false,
+      }));
+
+      const memFiltered = masterBrandsStore.filter(
+        (b) => (b.organizationId || 'org_default') === targetOrg
+      );
+
+      const merged = new Map<string, Brand>();
+      for (const b of dbMapped) merged.set(b.id, b);
+      for (const b of memFiltered) {
+        if (!merged.has(b.id)) merged.set(b.id, b);
+      }
+      const data = Array.from(merged.values());
+      res.json({ success: true, count: data.length, data });
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.post(
@@ -2298,17 +2739,46 @@ export async function createApp(options: CreateAppOptions = {}) {
     requirePermission(PERMISSIONS.PRODUCTS_CREATE),
     requireTenantAccess(),
     validateBody(validateBrandPayload),
-    (req: Request, res: Response) => {
-      const body = req.body;
-      const newBrand: Brand = {
-        id: `brand-${randomUUID().slice(0, 8)}`,
-        organizationId: req.auth!.organizationId,
-        name: body.name,
-        slug: body.slug || body.name.toLowerCase().replace(/[^a-z0-9]/g, '-'),
-        isActive: body.isActive !== false,
-      };
-      masterBrandsStore.push(newBrand);
-      res.status(201).json({ success: true, data: newBrand });
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const body = req.body;
+        const orgId = await resolveAuthorizedTenant(req, auditRepo, 'BRAND');
+        const baseSlug = toSlug(body.slug || body.name) || `brand-${randomUUID().slice(0, 6)}`;
+        let uniqueSlug = baseSlug;
+        const slugCollision = await db.query<{ id: string }>(
+          'SELECT id FROM brands WHERE organization_id = $1 AND slug = $2 LIMIT 1',
+          [orgId, baseSlug]
+        );
+        if (slugCollision.rows.length > 0) {
+          uniqueSlug = `${baseSlug}-${randomUUID().slice(0, 4)}`;
+        }
+        const newBrand: Brand = {
+          id: `brand-${randomUUID().slice(0, 8)}`,
+          organizationId: orgId,
+          name: body.name,
+          slug: uniqueSlug,
+          logoUrl: body.logoUrl || undefined,
+          countryOfOrigin: body.countryOfOrigin || undefined,
+          website: body.website || undefined,
+          description: body.description || undefined,
+          isActive: body.isActive !== false,
+        };
+        await catalogRepo.createBrand({
+          id: newBrand.id,
+          organization_id: orgId,
+          name: newBrand.name,
+          slug: newBrand.slug,
+          logo_url: newBrand.logoUrl || null,
+          country_of_origin: newBrand.countryOfOrigin || null,
+          website: newBrand.website || null,
+          description: newBrand.description || null,
+          is_active: newBrand.isActive,
+        });
+        masterBrandsStore.push(newBrand);
+        res.status(201).json({ success: true, data: newBrand });
+      } catch (err) {
+        next(err);
+      }
     }
   );
 

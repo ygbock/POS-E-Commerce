@@ -214,12 +214,12 @@ export const DiscoveryMarketplace: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 sm:space-y-4">
       {/* Top Banner to toggle back to customer discovery */}
-      <div className="flex items-center justify-between px-4 pt-2">
+      <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 sm:px-5 lg:px-6 pt-3">
         <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
-          <LayoutDashboard className="w-4 h-4 text-indigo-600" />
-          Business Owner Console
+          <LayoutDashboard className="w-4 h-4 text-indigo-600 shrink-0" />
+          <span>Business Owner Console</span>
         </span>
 
         <button
@@ -228,9 +228,9 @@ export const DiscoveryMarketplace: React.FC = () => {
             setViewMode('customer');
             navigate('discover-home');
           }}
-          className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1.5 shadow-sm transition-colors"
+          className="min-h-[44px] sm:min-h-[38px] w-full sm:w-auto px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
         >
-          <Compass className="w-3.5 h-3.5 text-indigo-600" />
+          <Compass className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
           <span>Switch to Marketplace Search</span>
         </button>
       </div>

@@ -58,7 +58,10 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
     currentLocation,
     currentLocationId,
     getLocationStockForVariant,
+    convertCurrency,
+    currentCurrency,
     formatCurrency,
+    formatDisplayAmount,
   } = useCommerce();
 
   const catalogProducts = serverPosProducts !== null ? serverPosProducts : products;
@@ -423,12 +426,14 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
     onOpenReceipt(orderToPrint);
   };
 
-  const parsedTenderAmount = parseFloat(keypadValue);
-  const hasValidTenderInput = keypadMode === 'tender' && Number.isFinite(parsedTenderAmount) && parsedTenderAmount > 0;
-  const roundedDueTotal = Math.round(total * 100) / 100;
-  const tenderChangeDue = hasValidTenderInput ? Math.max(0, parsedTenderAmount - roundedDueTotal) : 0;
-  const tenderShortfall = hasValidTenderInput ? Math.max(0, roundedDueTotal - parsedTenderAmount) : roundedDueTotal;
-  const isTenderEnough = posCart.length > 0 && hasValidTenderInput && parsedTenderAmount + 0.001 >= roundedDueTotal;
+  const currencyRate = currentCurrency?.rate && currentCurrency.rate > 0 ? currentCurrency.rate : 1;
+  const parsedTenderDisplay = parseFloat(keypadValue);
+  const hasValidTenderInput = keypadMode === 'tender' && Number.isFinite(parsedTenderDisplay) && parsedTenderDisplay > 0;
+  const dueDisplayTotal = Math.round(convertCurrency(total) * 100) / 100;
+  const tenderChangeDueDisplay = hasValidTenderInput ? Math.max(0, parsedTenderDisplay - dueDisplayTotal) : 0;
+  const tenderShortfallDisplay = hasValidTenderInput ? Math.max(0, dueDisplayTotal - parsedTenderDisplay) : dueDisplayTotal;
+  const isTenderEnough = posCart.length > 0 && hasValidTenderInput && parsedTenderDisplay + 0.001 >= dueDisplayTotal;
+  const parsedTenderBaseUsd = hasValidTenderInput ? Math.round((parsedTenderDisplay / currencyRate) * 100) / 100 : 0;
   const isShiftOpen = posShift.status === 'Open' && Boolean(posShift.id) && posShift.id !== 'shift-downtown-042';
 
   return (
@@ -845,7 +850,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                         <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
                           <span>Cart Total Due:</span>
                           <span className="font-mono text-slate-900 dark:text-white ui-number">
-                            {formatCurrency(roundedDueTotal)}
+                            {formatDisplayAmount(dueDisplayTotal)}
                           </span>
                         </div>
 
@@ -861,7 +866,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                           <div className="text-right">
                             <span className="text-[10px] text-slate-400 block font-bold uppercase">Cash Received</span>
                             <span className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 ui-number">
-                              {formatCurrency(hasValidTenderInput ? parsedTenderAmount : 0)}
+                              {formatDisplayAmount(hasValidTenderInput ? parsedTenderDisplay : 0)}
                             </span>
                           </div>
                         </div>
@@ -876,7 +881,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                           >
                             <span>{isTenderEnough ? 'Change Due:' : 'Shortfall:'}</span>
                             <span className="font-mono">
-                              {formatCurrency(isTenderEnough ? tenderChangeDue : tenderShortfall)}
+                              {formatDisplayAmount(isTenderEnough ? tenderChangeDueDisplay : tenderShortfallDisplay)}
                             </span>
                           </div>
                         )}
@@ -887,21 +892,24 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                         <button
                           type="button"
                           disabled={posCart.length === 0}
-                          onClick={() => setKeypadValue(roundedDueTotal.toFixed(2))}
+                          onClick={() => setKeypadValue(dueDisplayTotal.toFixed(2))}
                           className="min-h-[40px] py-1.5 px-1 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 rounded-xl font-bold text-[11px] cursor-pointer disabled:opacity-40"
                         >
                           Exact
                         </button>
-                        {['10.00', '20.00', '50.00'].map((val) => (
-                          <button
-                            key={val}
-                            type="button"
-                            onClick={() => setKeypadValue(val)}
-                            className="min-h-[40px] py-1.5 px-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl font-bold text-[11px] cursor-pointer ui-number"
-                          >
-                            {formatCurrency(parseFloat(val))}
-                          </button>
-                        ))}
+                        {[10, 20, 50].map((baseVal) => {
+                          const presetDisplay = Math.round(convertCurrency(baseVal));
+                          return (
+                            <button
+                              key={baseVal}
+                              type="button"
+                              onClick={() => setKeypadValue(presetDisplay.toFixed(2))}
+                              className="min-h-[40px] py-1.5 px-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl font-bold text-[11px] cursor-pointer ui-number"
+                            >
+                              {formatDisplayAmount(presetDisplay)}
+                            </button>
+                          );
+                        })}
                       </div>
                     </>
                   ) : (
@@ -986,7 +994,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                 {keypadMode === 'tender' ? (
                   <button
                     type="button"
-                    onClick={() => void handleExpressCheckout('Cash', parsedTenderAmount)}
+                    onClick={() => void handleExpressCheckout('Cash', parsedTenderBaseUsd)}
                     disabled={!isShiftOpen || !isTenderEnough || isProcessingExpress}
                     className="w-full min-h-[46px] mt-3 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md disabled:opacity-40 transition-all cursor-pointer ui-number"
                   >
@@ -997,7 +1005,7 @@ export const QuickSaleView: React.FC<QuickSaleViewProps> = ({
                         : posCart.length === 0
                         ? 'Add Items to Complete Sale'
                         : isTenderEnough
-                        ? `Complete Cash Sale (Change ${formatCurrency(tenderChangeDue)})`
+                        ? `Complete Cash Sale (Change ${formatDisplayAmount(tenderChangeDueDisplay)})`
                         : 'Enter Cash >= Total Due'}
                     </span>
                   </button>

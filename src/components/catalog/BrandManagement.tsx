@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { Brand } from '../../types';
 import { useCommerce } from '../../context/CommerceContext';
+import { productService } from '../../services/productService';
+import { authClient } from '../../services/authClient';
 
 export const BrandManagement: React.FC = () => {
   const { brands, addBrand, updateBrand, deleteBrand, products } = useCommerce();
@@ -71,13 +73,14 @@ export const BrandManagement: React.FC = () => {
     }
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const resolvedSlug = slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
     if (editingBrand) {
       updateBrand({
         ...editingBrand,
         name,
-        slug: slug || name.toLowerCase().replace(/\s+/g, '-'),
+        slug: resolvedSlug,
         countryOfOrigin,
         website,
         description,
@@ -85,17 +88,30 @@ export const BrandManagement: React.FC = () => {
         isActive,
       });
     } else {
-      const newBrand: Brand = {
-        id: `brand-${Date.now().toString(36)}`,
-        name,
-        slug: slug || name.toLowerCase().replace(/\s+/g, '-'),
-        countryOfOrigin,
-        website,
-        description,
-        logoUrl,
+      const payload = {
+        name: name.trim(),
+        slug: resolvedSlug,
+        countryOfOrigin: countryOfOrigin.trim() || undefined,
+        website: website.trim() || undefined,
+        description: description.trim() || undefined,
+        logoUrl: logoUrl.trim() || undefined,
         isActive,
       };
-      addBrand(newBrand);
+      try {
+        if (authClient.getUser()) {
+          const res = await productService.createBrand(payload);
+          addBrand(res.data);
+        } else {
+          addBrand({
+            id: `brand-${Date.now().toString(36)}`,
+            ...payload,
+            isActive,
+          });
+        }
+      } catch (err: any) {
+        alert(err?.message || 'Failed to save brand.');
+        return;
+      }
     }
     setIsModalOpen(false);
   };

@@ -24,6 +24,8 @@ const compareAtPrice = (product: Product): number | null => {
   const value = product.variants[0]?.compareAtPrice ?? product.compareAtPrice;
   return value == null ? null : Number(value);
 };
+const normalizeFilterToken = (value: string): string =>
+  value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 export function filterStorefrontProducts(
   products: Product[],
@@ -31,11 +33,25 @@ export function filterStorefrontProducts(
   getTotalStockForVariant: (variant?: ProductVariant) => number,
 ): Product[] {
   const query = filters.searchQuery.trim().toLowerCase();
+  const normFilterCategory = normalizeFilterToken(filters.category);
+  const normFilterBrand = normalizeFilterToken(filters.brand);
 
   return products.filter((product) => {
     if (product.status !== 'active') return false;
-    if (filters.category !== 'All' && product.category !== filters.category) return false;
-    if (filters.brand !== 'All' && product.brand.toLowerCase() !== filters.brand.toLowerCase()) return false;
+    if (
+      filters.category !== 'All' &&
+      product.category.toLowerCase() !== filters.category.toLowerCase() &&
+      normalizeFilterToken(product.category) !== normFilterCategory
+    ) {
+      return false;
+    }
+    if (
+      filters.brand !== 'All' &&
+      product.brand.toLowerCase() !== filters.brand.toLowerCase() &&
+      normalizeFilterToken(product.brand) !== normFilterBrand
+    ) {
+      return false;
+    }
 
     if (query) {
       const matches = [

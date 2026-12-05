@@ -45,10 +45,20 @@ import { PriceOverrideModal } from './PriceOverrideModal';
 import { CashMovementModal } from './CashMovementModal';
 import { QuickSaleView } from './QuickSaleView';
 import { BarcodeQrScannerModal } from './BarcodeQrScannerModal';
+import {
+  ReturnRefundModal,
+  LoadedReturnOrder,
+  CompletedReturnReceipt,
+  NormalizedReturnOrderItem,
+} from './ReturnRefundModal';
 import { syncService, NetworkState } from '../../services/syncService';
 import { authClient } from '../../services/authClient';
+import { parseReturnReceiptCode } from '../../utils/returnReceiptParser';
 import { Modal } from '../ui/Modal';
 import { usePosKeyboardShortcuts } from '../../hooks/usePosKeyboardShortcuts';
+
+const RETURN_SERVER_AUTHORITY_NOTICE =
+  'Refund amount, return eligibility, inventory restoration, payment state, and cash-session reconciliation are calculated by the server.';
 
 export const PosTerminal: React.FC = () => {
   const {
@@ -74,7 +84,10 @@ export const PosTerminal: React.FC = () => {
     refreshPosState,
     currentLocation,
     currentLocationId,
+    convertCurrency,
+    currentCurrency,
     formatCurrency,
+    formatDisplayAmount,
     getLocationStockForVariant,
     orders,
   } = useCommerce();
@@ -126,12 +139,14 @@ export const PosTerminal: React.FC = () => {
 
   // Return Form State
   const [returnOrderNumber, setReturnOrderNumber] = useState('');
-  const [foundReturnOrder, setFoundReturnOrder] = useState<Order | null>(null);
+  const [foundReturnOrder, setFoundReturnOrder] = useState<LoadedReturnOrder | null>(null);
   const [returnItemsState, setReturnItemsState] = useState<{ [variantId: string]: { qty: number } }>({});
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [returnError, setReturnError] = useState<string | null>(null);
   const [returnRefundMethod, setReturnRefundMethod] = useState<'Cash' | 'Credit Card' | 'Mobile Money'>('Cash');
   const [returnSubmitting, setReturnSubmitting] = useState(false);
+  const [returnLookupLoading, setReturnLookupLoading] = useState(false);
+  const [completedReturn, setCompletedReturn] = useState<CompletedReturnReceipt | null>(null);
 
   const categories = React.useMemo(() => {
     const dynamicCats = Array.from(
@@ -233,7 +248,23 @@ export const PosTerminal: React.FC = () => {
       return;
     }
 
-    // 3. Order Receipt QR match
+    // 3. Order Receipt QR / Returns QR match
+    const parsedReceipt = parseReturnReceiptCode(trimmed, 'scanner');
+    if (
+      parsedReceipt &&
+      (parsedReceipt.sourceType === 'qr-url' ||
+        parsedReceipt.sourceType === 'tax-verify' ||
+        parsedReceipt.sourceType === 'qr-json')
+    ) {
+      setReturnOrderNumber(parsedReceipt.orderLookup);
+      setShowReturnModal(true);
+      void handleSearchReturnOrder(parsedReceipt.orderLookup);
+      triggerScanToast(`Opening Return Lookup for ${parsedReceipt.orderLookup}`);
+      setBarcodeInput('');
+      setSearchTerm('');
+      return;
+    }
+
     const matchedOrder = orders.find(
       (o) => o.id.toUpperCase() === trimmed.toUpperCase() || o.orderNumber.toUpperCase() === trimmed.toUpperCase()
     );
@@ -300,19 +331,23 @@ export const PosTerminal: React.FC = () => {
     }
   };
 
+  const dueDisplayTotal = Math.round(convertCurrency(cartTotal) * 100) / 100;
+  const parsedTenderDisplay = parseFloat(tenderCashAmount) || 0;
+  const currencyRate = currentCurrency?.rate && currentCurrency.rate > 0 ? currentCurrency.rate : 1;
+
   // Open Checkout Modal
   const openCheckout = () => {
     if (posCart.length === 0) return;
     setCheckoutError(null);
-    setTenderCashAmount(cartTotal.toFixed(2));
-    setSplitCash((cartTotal / 2).toFixed(2));
-    setSplitCard((cartTotal / 2).toFixed(2));
+    setTenderCashAmount(dueDisplayTotal.toFixed(2));
+    setSplitCash((dueDisplayTotal / 2).toFixed(2));
+    setSplitCard((dueDisplayTotal / 2).toFixed(2));
     setShowCheckoutModal(true);
   };
 
-  // Quick Tender Cash Preset buttons ($5, $10, $20, $50, $100, Exact)
+  // Quick Tender Cash Preset buttons
   const setExactTenderCash = () => {
-    setTenderCashAmount(cartTotal.toFixed(2));
+    setTenderCashAmount(dueDisplayTotal.toFixed(2));
   };
 
   const setTenderPreset = (val: number) => {
@@ -325,16 +360,20 @@ export const PosTerminal: React.FC = () => {
     const now = new Date().toISOString();
 
     if (!isSplitPayment) {
+      const cashTenderBase =
+        primaryPaymentMethod === 'Cash' && parsedTenderDisplay > 0
+          ? Math.max(cartTotal, Math.round((parsedTenderDisplay / currencyRate) * 100) / 100)
+          : cartTotal;
       payments.push({
         method: primaryPaymentMethod,
-        amount: cartTotal,
+        amount: cashTenderBase,
         reference: primaryPaymentMethod === 'Credit Card' ? 'POS-CHIP-EMV' : primaryPaymentMethod === 'Mobile Money' ? 'M-PESA-TX' : undefined,
         timestamp: now,
       });
     } else {
-      const c = parseFloat(splitCash) || 0;
-      const cd = parseFloat(splitCard) || 0;
-      const m = parseFloat(splitMobile) || 0;
+      const c = Math.round(((parseFloat(splitCash) || 0) / currencyRate) * 100) / 100;
+      const cd = Math.round(((parseFloat(splitCard) || 0) / currencyRate) * 100) / 100;
+      const m = Math.round(((parseFloat(splitMobile) || 0) / currencyRate) * 100) / 100;
       if (c > 0) payments.push({ method: 'Cash', amount: c, timestamp: now });
       if (cd > 0) payments.push({ method: 'Credit Card', amount: cd, reference: 'SPLIT-CARD', timestamp: now });
       if (m > 0) payments.push({ method: 'Mobile Money', amount: m, reference: 'SPLIT-MOMO', timestamp: now });
@@ -354,12 +393,13 @@ export const PosTerminal: React.FC = () => {
   };
 
   // Return/refund is server-authoritative. The client only selects the sale and requested quantities.
-  const handleSearchReturnOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSearchReturnOrder = async (lookupInput?: string) => {
     setReturnError(null);
-    const orderNumber = returnOrderNumber.trim();
+    setCompletedReturn(null);
+    const orderNumber = (typeof lookupInput === 'string' ? lookupInput : returnOrderNumber).trim();
     if (!orderNumber) return;
 
+    setReturnLookupLoading(true);
     try {
       const response = await fetch(`/api/pos/sales/${encodeURIComponent(orderNumber)}`, {
         headers: {
@@ -373,13 +413,82 @@ export const PosTerminal: React.FC = () => {
         throw new Error(body?.error?.message || 'Order not found. Please verify the order number on the receipt.');
       }
 
-      const order = {
-        ...body.order,
-        items: Array.isArray(body.items) ? body.items : [],
-      } as Order;
-      setFoundReturnOrder(order);
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      const returnedQuantitiesMap: Record<string, string> = body.returnedQuantities || {};
+      const itemByVariant = new Map<string, NormalizedReturnOrderItem>();
+
+      for (const raw of rawItems) {
+        const variantId = String(raw.variant_id || raw.variantId || '');
+        if (!variantId) continue;
+        const rawPurchased = Math.max(0, Math.round(Number(raw.quantity || 0)));
+        const rawLineTotal = Number(raw.total_amount ?? raw.totalAmount ?? 0);
+        const rawUnitPrice = Number(raw.unit_price ?? raw.price ?? 0);
+        const existing = itemByVariant.get(variantId);
+
+        if (existing) {
+          existing.purchasedQty += rawPurchased;
+          existing.lineTotal += rawLineTotal;
+          const returnedQty = Math.max(
+            0,
+            Math.round(Number(returnedQuantitiesMap[variantId] ?? raw.returned_quantity ?? existing.returnedQty))
+          );
+          existing.returnedQty = returnedQty;
+          existing.remainingQty = Math.max(0, existing.purchasedQty - returnedQty);
+        } else {
+          const returnedQty = Math.max(
+            0,
+            Math.round(Number(returnedQuantitiesMap[variantId] ?? raw.returned_quantity ?? 0))
+          );
+          itemByVariant.set(variantId, {
+            variantId,
+            productName: String(raw.product_name || raw.productName || 'Item'),
+            variantName: String(raw.variant_name || raw.variantName || ''),
+            sku: String(raw.sku || ''),
+            unitPrice: rawUnitPrice,
+            purchasedQty: rawPurchased,
+            returnedQty,
+            remainingQty: Math.max(
+              0,
+              raw.remaining_quantity !== undefined
+                ? Math.round(Number(raw.remaining_quantity))
+                : rawPurchased - returnedQty
+            ),
+            lineTotal: rawLineTotal,
+          });
+        }
+      }
+
+      const normalizedItems = Array.from(itemByVariant.values());
+      const paymentMethodRaw = String(body.payment?.payment_method || 'Cash');
+      if (paymentMethodRaw === 'Credit Card' || paymentMethodRaw === 'Mobile Money' || paymentMethodRaw === 'Cash') {
+        setReturnRefundMethod(paymentMethodRaw);
+      } else {
+        setReturnRefundMethod('Cash');
+      }
+
+      const loaded: LoadedReturnOrder = {
+        id: String(body.order.id),
+        orderNumber: String(body.order.order_number || body.order.orderNumber || orderNumber),
+        createdAt: String(body.order.created_at || body.order.createdAt || new Date().toISOString()),
+        customerName: String(body.order.customer_name || body.order.customerName || 'Walk-in Customer'),
+        locationName: String(body.order.location_name || body.order.locationName || currentLocation?.name || 'Store'),
+        cashierName: body.order.cashier_name || undefined,
+        totalAmount: Number(body.order.total_amount ?? body.order.totalAmount ?? 0),
+        subtotal: Number(body.order.subtotal ?? 0),
+        discountAmount: Number(body.order.discount_amount ?? 0),
+        taxAmount: Number(body.order.tax_amount ?? 0),
+        paymentMethod: paymentMethodRaw,
+        paymentStatus: String(body.order.payment_status || body.order.paymentStatus || 'Paid'),
+        status: String(body.order.status || 'Completed'),
+        totalRefunded: Number(body.totalRefunded ?? 0),
+        remainingRefundable: Number(body.remainingRefundable ?? body.order.total_amount ?? 0),
+        items: normalizedItems,
+        priorReturns: Array.isArray(body.returns) ? body.returns : [],
+      };
+
+      setFoundReturnOrder(loaded);
       const init: { [variantId: string]: { qty: number } } = {};
-      order.items.forEach((item) => {
+      normalizedItems.forEach((item) => {
         init[item.variantId] = { qty: 0 };
       });
       setReturnItemsState(init);
@@ -388,10 +497,12 @@ export const PosTerminal: React.FC = () => {
       const message = error instanceof Error ? error.message : 'Unable to load the sale.';
       setReturnError(message);
       triggerScanToast(message, false);
+    } finally {
+      setReturnLookupLoading(false);
     }
   };
 
-  const handleConfirmReturn = async () => {
+  const handleConfirmReturn = async (reasonText?: string) => {
     if (!foundReturnOrder || returnSubmitting) return;
     setReturnError(null);
     const itemsToReturn = (Object.entries(returnItemsState) as [string, { qty: number }][])
@@ -421,8 +532,9 @@ export const PosTerminal: React.FC = () => {
         body: JSON.stringify({
           orderId: foundReturnOrder.id,
           refundMethod: returnRefundMethod,
-          reason: 'Customer Return',
+          reason: (reasonText || 'Customer Return').trim(),
           returnItems: itemsToReturn,
+          sessionId: isShiftOpen ? posShift.id : undefined,
         }),
       });
       const body = await response.json().catch(() => null);
@@ -432,10 +544,31 @@ export const PosTerminal: React.FC = () => {
 
       const refundAmount = body.returnRecord.refund_amount;
       triggerScanToast(`Return processed. Refund: ${formatCurrency(Number(refundAmount))}`);
-      setShowReturnModal(false);
+
+      const itemMetaByVariant = new Map<string, NormalizedReturnOrderItem>(
+        foundReturnOrder.items.map((it) => [it.variantId, it])
+      );
+      const enrichedReturnedItems = (Array.isArray(body.items) ? body.items : []).map((ri: any) => {
+        const meta = itemMetaByVariant.get(ri.variant_id);
+        return {
+          ...ri,
+          productName: meta?.productName,
+          variantName: meta?.variantName,
+          sku: meta?.sku,
+        };
+      });
+
+      setCompletedReturn({
+        returnRecord: body.returnRecord,
+        items: enrichedReturnedItems,
+        orderNumber: foundReturnOrder.orderNumber,
+        customerName: foundReturnOrder.customerName,
+        locationName: foundReturnOrder.locationName,
+      });
       setFoundReturnOrder(null);
       setReturnOrderNumber('');
       setReturnItemsState({});
+      await refreshPosState();
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to process the return.';
       setReturnError(message);
@@ -1468,24 +1601,27 @@ export const PosTerminal: React.FC = () => {
                       onClick={setExactTenderCash}
                       className="min-h-[40px] px-3 py-1.5 bg-sky-600 text-white rounded-xl text-xs font-bold cursor-pointer ui-number"
                     >
-                      Exact (${cartTotal.toFixed(2)})
+                      Exact ({formatDisplayAmount(dueDisplayTotal)})
                     </button>
-                    {[10, 20, 50, 100].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => setTenderPreset(amt)}
-                        className="min-h-[40px] px-3 py-1.5 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 rounded-xl text-xs font-bold cursor-pointer ui-number"
-                      >
-                        ${amt}
-                      </button>
-                    ))}
+                    {[10, 20, 50, 100].map((baseAmt) => {
+                      const presetAmt = Math.round(convertCurrency(baseAmt));
+                      return (
+                        <button
+                          key={baseAmt}
+                          type="button"
+                          onClick={() => setTenderPreset(presetAmt)}
+                          className="min-h-[40px] px-3 py-1.5 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 rounded-xl text-xs font-bold cursor-pointer ui-number"
+                        >
+                          {formatDisplayAmount(presetAmt)}
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  {parseFloat(tenderCashAmount) >= cartTotal && (
+                  {parsedTenderDisplay >= dueDisplayTotal && (
                     <div className="flex justify-between items-center text-emerald-600 dark:text-emerald-400 font-black text-sm pt-2 border-t border-slate-200 dark:border-slate-700">
                       <span>Change Due to Customer:</span>
-                      <span className="text-lg font-mono ui-number">{formatCurrency(parseFloat(tenderCashAmount) - cartTotal)}</span>
+                      <span className="text-lg font-mono ui-number">{formatDisplayAmount(Math.max(0, parsedTenderDisplay - dueDisplayTotal))}</span>
                     </div>
                   )}
                 </div>
@@ -1591,117 +1727,64 @@ export const PosTerminal: React.FC = () => {
         </div>
       </Modal>
 
-      {/* MODAL 4: POS RETURN / REFUND */}
-      <Modal
+      {/* MODAL 4: POS RETURN / REFUND WORKSPACE & RECEIPT SCANNER */}
+      <ReturnRefundModal
         isOpen={showReturnModal}
-        onClose={() => setShowReturnModal(false)}
-        title="POS Return & Refund"
-        size="lg"
-      >
-        <div className="space-y-3 text-xs">
-          <form onSubmit={handleSearchReturnOrder} className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              placeholder="Enter Receipt/Order # (e.g. ORD-8801)"
-              value={returnOrderNumber}
-              onChange={(e) => setReturnOrderNumber(e.target.value.toUpperCase())}
-              className="flex-1 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white text-xs uppercase font-mono"
-            />
-            <button
-              type="submit"
-              className="min-h-[44px] px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold cursor-pointer shrink-0"
-            >
-              Lookup
-            </button>
-          </form>
-
-          {returnError && (
-            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-bold flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{returnError}</span>
-            </div>
-          )}
-
-          {foundReturnOrder && (
-            <div className="p-3.5 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
-              <div className="flex flex-wrap justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-2">
-                <div>
-                  <p className="font-bold text-slate-900 dark:text-white">{foundReturnOrder.orderNumber}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {foundReturnOrder.customerName} • {new Date(foundReturnOrder.createdAt).toLocaleDateString()}
-                  </p>
-                </div>
-                <span className="font-black font-mono text-sky-600 dark:text-sky-400 ui-number">{formatCurrency(foundReturnOrder.totalAmount)}</span>
-              </div>
-
-              <div className="space-y-2">
-                <p className="font-bold text-[11px] uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                  Select Items to Return:
-                </p>
-                {foundReturnOrder.items.map((item) => (
-                  <div
-                    key={item.variantId}
-                    className="p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-slate-900 dark:text-white truncate">{item.productName}</p>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 ui-number">{item.variantName} (Purchased: {item.quantity})</p>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <select
-                        value={returnItemsState[item.variantId]?.qty || 0}
-                        onChange={(e) => {
-                          const q = parseInt(e.target.value, 10);
-                          setReturnItemsState((prev) => ({
-                            ...prev,
-                            [item.variantId]: { qty: q },
-                          }));
-                        }}
-                        className="min-h-[40px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-900 dark:text-white text-xs font-bold"
-                      >
-                        {Array.from({ length: item.quantity + 1 }, (_, i) => (
-                          <option key={i} value={i}>
-                            Return: {i}
-                          </option>
-                        ))}
-                      </select>
-
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1">
-                  <span className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">Refund Method</span>
-                  <select
-                    value={returnRefundMethod}
-                    onChange={(e) => setReturnRefundMethod(e.target.value as typeof returnRefundMethod)}
-                    className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
-                  >
-                    <option value="Cash">Cash</option>
-                    <option value="Credit Card">Credit Card</option>
-                    <option value="Mobile Money">Mobile Money</option>
-                  </select>
-                </label>
-                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-800 dark:text-amber-300">
-                  Refund amount, return eligibility, inventory restoration, payment state, and cash-session reconciliation are calculated by the server.
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleConfirmReturn}
-                disabled={returnSubmitting}
-                className="w-full min-h-[48px] py-3 bg-rose-600 disabled:opacity-50 hover:bg-rose-500 text-white rounded-xl font-bold transition-colors shadow-xs cursor-pointer"
-              >
-                {returnSubmitting ? 'Processing Return…' : 'Confirm Return & Issue Refund'}
-              </button>
-            </div>
-          )}
-        </div>
-      </Modal>
+        onClose={() => {
+          setShowReturnModal(false);
+          setReturnError(null);
+        }}
+        orderNumberInput={returnOrderNumber}
+        onOrderNumberInputChange={setReturnOrderNumber}
+        onLookupOrder={handleSearchReturnOrder}
+        lookupLoading={returnLookupLoading}
+        loadedOrder={foundReturnOrder}
+        onClearLoadedOrder={() => {
+          setFoundReturnOrder(null);
+          setReturnItemsState({});
+          setReturnError(null);
+        }}
+        returnItemsState={returnItemsState}
+        onChangeReturnItemQty={(variantId, qty) => {
+          setReturnItemsState((prev) => ({
+            ...prev,
+            [variantId]: { qty },
+          }));
+        }}
+        onReturnAllRemaining={() => {
+          if (!foundReturnOrder) return;
+          const all: { [variantId: string]: { qty: number } } = {};
+          foundReturnOrder.items.forEach((it) => {
+            all[it.variantId] = { qty: it.remainingQty };
+          });
+          setReturnItemsState(all);
+        }}
+        onClearReturnSelection={() => {
+          if (!foundReturnOrder) return;
+          const cleared: { [variantId: string]: { qty: number } } = {};
+          foundReturnOrder.items.forEach((it) => {
+            cleared[it.variantId] = { qty: 0 };
+          });
+          setReturnItemsState(cleared);
+        }}
+        refundMethod={returnRefundMethod}
+        onChangeRefundMethod={setReturnRefundMethod}
+        returnError={returnError}
+        onClearReturnError={() => setReturnError(null)}
+        onConfirmReturn={handleConfirmReturn}
+        returnSubmitting={returnSubmitting}
+        completedReturn={completedReturn}
+        onResetForAnotherReturn={() => {
+          setCompletedReturn(null);
+          setFoundReturnOrder(null);
+          setReturnOrderNumber('');
+          setReturnItemsState({});
+          setReturnError(null);
+        }}
+        isShiftOpen={isShiftOpen}
+        formatCurrency={formatCurrency}
+        serverAuthorityNotice={RETURN_SERVER_AUTHORITY_NOTICE}
+      />
 
       {/* MODAL 5: QUICK ADD CUSTOMER */}
       <Modal

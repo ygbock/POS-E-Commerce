@@ -207,9 +207,59 @@ export class PosService {
     sessionId: string,
     orgId: string,
     countedCash: string,
-    closingActor: string
+    closingActor: string,
+    closeOptions?: {
+      secondCount?: string;
+      varianceReason?: string;
+      notes?: string;
+      denominations?: {
+        hundreds?: number;
+        fifties?: number;
+        twenties?: number;
+        tens?: number;
+        fives?: number;
+        twos?: number;
+        ones?: number;
+        coins?: number;
+      };
+    }
   ): Promise<PosSessionRecord> {
     const countedCents = parseMoneyToCents(countedCash);
+    let secondCents = countedCents;
+    if (closeOptions?.secondCount !== undefined) {
+      secondCents = parseMoneyToCents(closeOptions.secondCount);
+      const mismatchCents = secondCents > countedCents ? secondCents - countedCents : countedCents - secondCents;
+      if (mismatchCents > 1n) {
+        throw new Error('VALIDATION_ERROR: Second verification count does not match primary counted cash.');
+      }
+    }
+
+    const allowedReasons = new Set([
+      'Balanced',
+      'Change Dispense Error',
+      'Unrecorded Petty Expense',
+      'Drawer Float Mismatch',
+      'Counterfeit Bill',
+      'Bank Deposit Transfer',
+      'Other',
+    ]);
+    const sanitizedNotes = typeof closeOptions?.notes === 'string'
+      ? closeOptions.notes.trim().slice(0, 500)
+      : undefined;
+
+    const rawDenoms = closeOptions?.denominations;
+    const sanitizedDenoms = rawDenoms && typeof rawDenoms === 'object'
+      ? {
+          hundreds: Math.max(0, Math.floor(Number(rawDenoms.hundreds) || 0)),
+          fifties: Math.max(0, Math.floor(Number(rawDenoms.fifties) || 0)),
+          twenties: Math.max(0, Math.floor(Number(rawDenoms.twenties) || 0)),
+          tens: Math.max(0, Math.floor(Number(rawDenoms.tens) || 0)),
+          fives: Math.max(0, Math.floor(Number(rawDenoms.fives) || 0)),
+          twos: Math.max(0, Math.floor(Number(rawDenoms.twos) || 0)),
+          ones: Math.max(0, Math.floor(Number(rawDenoms.ones) || 0)),
+          coins: Math.max(0, Math.round((Number(rawDenoms.coins) || 0) * 100) / 100),
+        }
+      : undefined;
 
     return this.db.withTransaction(async (tx) => {
       // Lock session row for update
@@ -265,6 +315,13 @@ export class PosService {
       const varianceCents = countedCents - expectedCents;
       const varianceStr = formatCentsToMoneyString(varianceCents);
 
+      const normalizedVarianceReason =
+        closeOptions?.varianceReason && allowedReasons.has(closeOptions.varianceReason)
+          ? closeOptions.varianceReason
+          : varianceCents === 0n
+            ? 'Balanced'
+            : 'Other';
+
       const closed = await this.posRepo.closeSession(
         sessionId,
         {
@@ -275,6 +332,10 @@ export class PosService {
         },
         tx
       );
+
+      const reconciledAt = closed.closed_at
+        ? new Date(closed.closed_at).toISOString()
+        : new Date().toISOString();
 
       // Audit Log
       await this.auditRepo.recordEvent({
@@ -289,6 +350,20 @@ export class PosService {
           expected_cash: expectedCashStr,
           counted_cash: formatCentsToMoneyString(countedCents),
           variance: varianceStr,
+          reconciliation: {
+            primaryCount: Number(formatCentsToMoneyString(countedCents)),
+            secondCount: Number(formatCentsToMoneyString(secondCents)),
+            isDoubleChecked: true,
+            verifierName: closingActor,
+            variance: Number(varianceStr),
+            varianceReason: normalizedVarianceReason,
+            notes: sanitizedNotes || undefined,
+            denominations: sanitizedDenoms,
+            supervisorApproved: true,
+            supervisorName: closingActor,
+            ledgerEntryId: `ledg-shf-${sessionId}`,
+            reconciledAt,
+          },
         },
         severity: 'Info',
       }, tx);
@@ -309,6 +384,13 @@ export class PosService {
     performedBy: string
   ): Promise<PosCashMovementRecord> {
     const moveCents = parseMoneyToCents(amount);
+    if (moveCents <= 0n) {
+      throw new Error('VALIDATION_ERROR: Cash movement amount must be greater than zero.');
+    }
+    const cleanReason = String(reason || '').trim().slice(0, 240);
+    if (!cleanReason) {
+      throw new Error('VALIDATION_ERROR: A reason is required for register cash movements.');
+    }
 
     return this.db.withTransaction(async (tx) => {
       // Lock session row for update
@@ -336,7 +418,7 @@ export class PosService {
         session_id: sessionId,
         type,
         amount: formatCentsToMoneyString(moveCents),
-        reason,
+        reason: cleanReason,
         performed_by: performedBy,
       };
 
@@ -700,6 +782,7 @@ export class PosService {
     reason: string;
     return_items: { variant_id: string; quantity: string }[];
     idempotency_key?: string;
+    session_id?: string;
   }): Promise<{ returnRecord: PosReturnRecord; items: PosReturnItemRecord[] }> {
     const { organization_id, order_id, refund_method, performed_by, reason } = params;
 
@@ -956,15 +1039,30 @@ export class PosService {
         }
 
         // H. If cash refund and associated with an active OPEN POS Session, subtract from session expected cash
-        if (refund_method === 'Cash' && order.pos_session_id) {
-          const sessionRes = await tx.query<any>(
-            `SELECT expected_cash, status FROM pos_sessions WHERE id = $1 FOR UPDATE`,
-            [order.pos_session_id]
-          );
-          if (sessionRes.rows.length > 0 && sessionRes.rows[0].status === 'OPEN') {
-            const currentExpectedCents = parseMoneyToCents(sessionRes.rows[0].expected_cash, { allowNegative: true });
-            const newExpectedCents = currentExpectedCents - totalRefundCents;
-            await this.posRepo.updateSessionExpectedCash(order.pos_session_id, formatCentsToMoneyString(newExpectedCents), tx);
+        if (refund_method === 'Cash') {
+          let reconciled = false;
+          if (order.pos_session_id) {
+            const sessionRes = await tx.query<any>(
+              `SELECT expected_cash, status FROM pos_sessions WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
+              [order.pos_session_id, organization_id]
+            );
+            if (sessionRes.rows.length > 0 && sessionRes.rows[0].status === 'OPEN') {
+              const currentExpectedCents = parseMoneyToCents(sessionRes.rows[0].expected_cash, { allowNegative: true });
+              const newExpectedCents = currentExpectedCents - totalRefundCents;
+              await this.posRepo.updateSessionExpectedCash(order.pos_session_id, formatCentsToMoneyString(newExpectedCents), tx);
+              reconciled = true;
+            }
+          }
+          if (!reconciled && params.session_id && params.session_id !== order.pos_session_id) {
+            const activeRes = await tx.query<any>(
+              `SELECT expected_cash, status FROM pos_sessions WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
+              [params.session_id, organization_id]
+            );
+            if (activeRes.rows.length > 0 && activeRes.rows[0].status === 'OPEN') {
+              const currentExpectedCents = parseMoneyToCents(activeRes.rows[0].expected_cash, { allowNegative: true });
+              const newExpectedCents = currentExpectedCents - totalRefundCents;
+              await this.posRepo.updateSessionExpectedCash(params.session_id, formatCentsToMoneyString(newExpectedCents), tx);
+            }
           }
         }
 

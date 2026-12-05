@@ -200,7 +200,15 @@ const isPublicStorefrontPath = (pathname: string) => {
     || normalized.startsWith('/order/');
 };
 
-const MainLayout: React.FC = () => {
+const resolveTenantStorefrontPath = (user?: AuthUser | null): string => {
+  const slug = user?.organizationSlug?.trim();
+  if (slug && slug !== 'default') {
+    return `/store/${encodeURIComponent(slug)}/`;
+  }
+  return '/store';
+};
+
+const MainLayout: React.FC<{ authUser?: AuthUser | null }> = ({ authUser }) => {
   const { currentRole } = useCommerce();
   const isPlatform = isPlatformRole(currentRole);
 
@@ -260,8 +268,20 @@ const MainLayout: React.FC = () => {
       } else if (TENANT_WORKSPACE_TABS.has(nextTab)) {
         window.localStorage.setItem('abacha_tenant_active_tab', nextTab);
         if (nextTab === 'storefront') {
-          if (!isPublicStorefrontPath(window.location.pathname)) {
-            window.history.pushState({}, '', '/store');
+          const targetStorePath = resolveTenantStorefrontPath(authUser ?? authClient.getUser());
+          const tenantSlug = (authUser ?? authClient.getUser())?.organizationSlug?.trim();
+          const currentPath = window.location.pathname;
+          const isAlreadyOnTenantStore =
+            tenantSlug && tenantSlug !== 'default'
+              ? currentPath === `/store/${encodeURIComponent(tenantSlug)}` ||
+                currentPath.startsWith(`/store/${encodeURIComponent(tenantSlug)}/`) ||
+                currentPath === `/store/${tenantSlug}` ||
+                currentPath.startsWith(`/store/${tenantSlug}/`)
+              : isPublicStorefrontPath(currentPath);
+
+          if (!isAlreadyOnTenantStore) {
+            window.history.pushState({}, '', targetStorePath);
+            window.dispatchEvent(new PopStateEvent('popstate'));
           }
         } else {
           const sp = new URLSearchParams(window.location.search);
@@ -272,13 +292,14 @@ const MainLayout: React.FC = () => {
           const nextUrl = `${basePath === '/' ? '/' : basePath}?${sp.toString()}`;
           if (window.location.pathname + window.location.search !== nextUrl) {
             window.history.pushState({}, '', nextUrl);
+            window.dispatchEvent(new PopStateEvent('popstate'));
           }
         }
       }
     } catch {
       // ignore storage/history errors
     }
-  }, []);
+  }, [authUser]);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -297,7 +318,11 @@ const MainLayout: React.FC = () => {
         if (tabFromUrl) setActiveTabState(tabFromUrl);
       } else {
         const wsFromUrl = getTenantWorkspaceFromUrl();
-        if (wsFromUrl) setActiveTabState(wsFromUrl);
+        if (wsFromUrl) {
+          setActiveTabState(wsFromUrl);
+        } else if (isPublicStorefrontPath(window.location.pathname)) {
+          setActiveTabState('storefront');
+        }
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -325,6 +350,21 @@ const MainLayout: React.FC = () => {
       }
     }
   }, [currentRole, isPlatform, activeTab, setActiveTab]);
+
+  // If user is in storefront tab on bare /store or /storefront (e.g. before /api/auth/me resolved),
+  // upgrade URL to their tenant's storefront slug so StorefrontProvider loads their catalog.
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || isPlatform || activeTab !== 'storefront') return;
+    const effectiveUser = authUser ?? authClient.getUser();
+    const tenantSlug = effectiveUser?.organizationSlug?.trim();
+    if (!tenantSlug || tenantSlug === 'default') return;
+    const normalizedPath = window.location.pathname.replace(/\/$/, '') || '/';
+    if (normalizedPath === '/store' || normalizedPath === '/storefront') {
+      const targetPath = resolveTenantStorefrontPath(effectiveUser);
+      window.history.replaceState({}, '', targetPath);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [authUser, isPlatform, activeTab]);
 
   // When activeTab is 'storefront' (and user is not a platform operator), render customer storefront
   if (activeTab === 'storefront' && !isPlatform) {
@@ -474,7 +514,7 @@ export default function App() {
   }
 
   if (isMerchantSigninPath) {
-    return <LoginPage onAuthenticated={handleAuthenticated} />;
+    return <LoginPage mode="business" onAuthenticated={handleAuthenticated} />;
   }
 
   if (!authLoading && isMerchantPath && authUser) {
@@ -548,7 +588,7 @@ export default function App() {
       <ToastProvider>
         <CommerceProvider>
           <StorefrontProvider>
-            <MainLayout />
+            <MainLayout authUser={authUser} />
           </StorefrontProvider>
         </CommerceProvider>
       </ToastProvider>

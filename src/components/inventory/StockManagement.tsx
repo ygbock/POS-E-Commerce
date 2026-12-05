@@ -78,6 +78,20 @@ export const StockManagement: React.FC<StockManagementProps> = ({ initialSubTab 
   const [adjustReason, setAdjustReason] = useState<StockAdjustmentReason>('Damage');
   const [adjustNotes, setAdjustNotes] = useState('');
 
+  React.useEffect(() => {
+    if (!locations || locations.length === 0) return;
+    const validIds = new Set(locations.map((l) => l.id));
+    if (!validIds.has(adjustLocationId)) {
+      setAdjustLocationId(locations[0].id);
+    }
+    if (!validIds.has(transferFrom)) {
+      setTransferFrom(locations[0].id);
+    }
+    if (!validIds.has(transferTo)) {
+      setTransferTo((locations[1] || locations[0]).id);
+    }
+  }, [locations, adjustLocationId, transferFrom, transferTo]);
+
   // Barcode Label Studio Modal
   const [isBarcodeModalOpen, setIsBarcodeModalOpen] = useState(false);
   const [selectedProductForBarcode, setSelectedProductForBarcode] = useState<Product | null>(null);

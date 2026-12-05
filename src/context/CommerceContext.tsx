@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authClient } from '../services/authClient';
 import { storefrontApi } from '../services/storefrontApi';
+import { productService, ProductApiPayload } from '../services/productService';
 import { parseStorefrontRoute } from '../router/StorefrontRouter';
 import { OfflineQueue, generateSecureUUID } from '../services/offlineQueue';
 import { syncService } from '../services/syncService';
@@ -77,6 +78,7 @@ interface CommerceContextType {
   // Products & Master Catalog
   products: Product[];
   serverPosProducts: Product[] | null;
+  refreshCatalogState: (preferredLocationId?: string) => Promise<void>;
   addProduct: (product: Product) => void;
   updateProduct: (product: Product) => void;
   deleteProduct: (productId: string) => void;
@@ -170,7 +172,7 @@ interface CommerceContextType {
   openPosShift: (openingCash: number, cashierName: string) => void;
   syncPosShift: (shift: PosShift) => void;
   refreshPosState: (overrideLocationId?: string) => Promise<void>;
-  addPosCashMovement: (type: 'Cash In' | 'Cash Out', amount: number, reason: string, approvedBy?: string) => void;
+  addPosCashMovement: (type: 'Cash In' | 'Cash Out', amount: number, reason: string, approvedBy?: string) => Promise<void>;
   closePosShift: (
     actualCash: number,
     closeOptions?: {
@@ -251,6 +253,7 @@ interface CommerceContextType {
   supportedCurrencies: Currency[];
   convertCurrency: (amount: number, targetCode?: string) => number;
   formatCurrency: (amount: number, targetCode?: string) => string;
+  formatDisplayAmount: (displayAmount: number, targetCode?: string) => string;
   refreshExchangeRates: () => Promise<void>;
   isRatesLoading: boolean;
   lastRatesUpdate: string | null;
@@ -300,12 +303,69 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return loadStored('role', 'Super Admin');
   });
 
+  const catalogRefreshInFlightRef = React.useRef<Promise<void> | null>(null);
+
+  const normalizeServerProduct = (raw: any): Product => {
+    const rawVariants = Array.isArray(raw?.variants) ? raw.variants : [];
+    return {
+      ...raw,
+      id: String(raw?.id || ''),
+      organizationId: raw?.organizationId ? String(raw.organizationId) : undefined,
+      name: String(raw?.name || 'Untitled Product'),
+      slug: String(raw?.slug || raw?.id || 'product'),
+      brand: String(raw?.brand || 'Generic'),
+      category: String(raw?.category || 'Uncategorized'),
+      subcategory: String(raw?.subcategory || 'General'),
+      description: String(raw?.description || ''),
+      shortDescription: String(raw?.shortDescription || raw?.name || ''),
+      unit: String(raw?.unit || 'pcs'),
+      productType: (raw?.productType || 'standard') as Product['productType'],
+      status: (raw?.status || 'active') as Product['status'],
+      channels: {
+        pos: raw?.channels?.pos !== false,
+        ecommerce: raw?.channels?.ecommerce !== false,
+        wholesale: raw?.channels?.wholesale !== false,
+      },
+      taxRate: Number(raw?.taxRate ?? 0),
+      rating: Number(raw?.rating ?? 5),
+      reviewCount: Number(raw?.reviewCount ?? 0),
+      tags: Array.isArray(raw?.tags) ? raw.tags : [],
+      images: Array.isArray(raw?.images) ? raw.images : [],
+      variants: rawVariants.map((v: any) => ({
+        ...v,
+        id: String(v?.id || ''),
+        sku: String(v?.sku || ''),
+        barcode: String(v?.barcode || ''),
+        name: String(v?.name || 'Default'),
+        attributes: v?.attributes && typeof v.attributes === 'object' ? v.attributes : {},
+        costPrice: Number(v?.costPrice ?? 0),
+        retailPrice: Number(v?.retailPrice ?? 0),
+        wholesalePrice: Number(v?.wholesalePrice ?? v?.retailPrice ?? 0),
+        memberPrice: Number(v?.memberPrice ?? v?.retailPrice ?? 0),
+        minSellingPrice: Number(v?.minSellingPrice ?? v?.costPrice ?? 0),
+        lowStockThreshold: Number(v?.lowStockThreshold ?? 10),
+        stockByLocation: v?.stockByLocation && typeof v.stockByLocation === 'object' ? v.stockByLocation : {},
+      })),
+      createdAt: String(raw?.createdAt || new Date().toISOString()),
+      updatedAt: String(raw?.updatedAt || new Date().toISOString()),
+    };
+  };
+
   const applyAuthenticatedUser = (user: { role: string; name?: string; email?: string; organizationId?: string; identityType?: string } | null) => {
     if (!user?.role) return;
     const resolvedRole = roleFromServer(user.role);
     setCurrentRoleState(resolvedRole);
     try {
       localStorage.setItem(`${STORAGE_KEY}_role`, JSON.stringify(resolvedRole));
+      if (user.organizationId) {
+        const previousOrgId = localStorage.getItem('abacha_active_org_id');
+        if (previousOrgId && previousOrgId !== user.organizationId) {
+          localStorage.removeItem(`${STORAGE_KEY}_products`);
+          setProducts([]);
+          setServerPosProducts(null);
+        }
+        localStorage.setItem('abacha_active_org_id', user.organizationId);
+      }
     } catch {
       // ignore
     }
@@ -641,6 +701,20 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return `${target.symbol}${formattedNum}`;
   };
 
+  const formatDisplayAmount = (displayAmount: number, targetCode?: string): string => {
+    const target = targetCode ? (supportedCurrencies.find((c) => c.code === targetCode) || currentCurrency) : currentCurrency;
+    const safeAmount = Number.isFinite(Number(displayAmount)) ? Number(displayAmount) : 0;
+    const formattedNum = safeAmount.toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+
+    if (target.code === 'SLE') {
+      return `Le ${formattedNum}`;
+    }
+    return `${target.symbol}${formattedNum}`;
+  };
+
   const logAuditAction = (
     action: string,
     module: AuditLog['module'],
@@ -701,6 +775,91 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return prod?.variants.find((v) => v.id === variantId);
   };
 
+  const isAuthenticatedMerchantUser = () => {
+    const authUser = authClient.getUser();
+    return Boolean(
+      authUser &&
+        authUser.identityType !== 'customer' &&
+        authUser.identityType !== 'platform' &&
+        authUser.role !== 'customer' &&
+        authUser.role !== 'viewer'
+    );
+  };
+
+  const refreshCatalogState = async (preferredLocationId?: string): Promise<void> => {
+    if (catalogRefreshInFlightRef.current) {
+      return catalogRefreshInFlightRef.current;
+    }
+
+    const authUser = authClient.getUser();
+    if (!authUser || !isAuthenticatedMerchantUser()) {
+      return;
+    }
+
+    const run = (async () => {
+      try {
+        let [prodRes, catRes, brandRes] = await Promise.all([
+          productService.getProducts({ limit: 250 }).catch(() => null),
+          productService.getCategories().catch(() => null),
+          productService.getBrands().catch(() => null),
+        ]);
+
+        const orgId = authUser.organizationId;
+        const seedFlagKey = orgId ? `abacha_sample_seeded_${orgId}` : '';
+        const shouldAutoSeedSample =
+          Boolean(orgId) &&
+          prodRes?.success === true &&
+          Array.isArray(prodRes.data) &&
+          prodRes.data.length === 0 &&
+          (typeof window === 'undefined' || window.localStorage.getItem(seedFlagKey) !== 'true');
+
+        if (shouldAutoSeedSample) {
+          try {
+            const seedResult = await productService.seedSampleCatalog(preferredLocationId || currentLocationId);
+            if (typeof window !== 'undefined' && seedFlagKey && seedResult?.success) {
+              window.localStorage.setItem(seedFlagKey, 'true');
+            }
+            [prodRes, catRes, brandRes] = await Promise.all([
+              productService.getProducts({ limit: 250 }).catch(() => prodRes),
+              productService.getCategories().catch(() => catRes),
+              productService.getBrands().catch(() => brandRes),
+            ]);
+          } catch {
+            // Do not crash UI if sample seed fails cleanly
+          }
+        }
+
+        if (prodRes?.success && Array.isArray(prodRes.data)) {
+          const normalized = prodRes.data.map(normalizeServerProduct);
+          if (normalized.length > 0 && typeof window !== 'undefined' && seedFlagKey) {
+            window.localStorage.setItem(seedFlagKey, 'true');
+          }
+          if ((orgId && orgId !== 'org_default') || normalized.length > 0) {
+            setProducts(normalized);
+            setServerPosProducts(normalized.filter((p) => p.status === 'active' && p.channels?.pos !== false));
+          }
+        }
+
+        if (catRes?.success && Array.isArray(catRes.data)) {
+          if (catRes.data.length > 0 || (orgId && orgId !== 'org_default')) {
+            setCategories(catRes.data);
+          }
+        }
+
+        if (brandRes?.success && Array.isArray(brandRes.data)) {
+          if (brandRes.data.length > 0 || (orgId && orgId !== 'org_default')) {
+            setBrands(brandRes.data);
+          }
+        }
+      } finally {
+        catalogRefreshInFlightRef.current = null;
+      }
+    })();
+
+    catalogRefreshInFlightRef.current = run;
+    return run;
+  };
+
   // Master Catalog CRUD & Generators
   const addProduct = (newProd: Product) => {
     setProducts((prev) => [newProd, ...prev]);
@@ -728,36 +887,122 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       old ? `${old.name}` : undefined,
       `Status: ${updated.status}`
     );
+    void refreshPosState();
   };
 
   const deleteProduct = (productId: string) => {
     const prod = products.find((p) => p.id === productId);
     setProducts((prev) => prev.filter((p) => p.id !== productId));
+    setServerPosProducts((prev) => (prev === null ? null : prev.filter((p) => p.id !== productId)));
     logAuditAction(`Deleted product`, 'Products', productId, prod?.name, 'Removed');
     addNotification('Product Removed', `Deleted ${prod?.name || productId} from catalog.`, 'warning', 'products');
+
+    if (isAuthenticatedMerchantUser()) {
+      void productService
+        .deleteProduct(productId)
+        .then(() => {
+          void refreshCatalogState();
+        })
+        .catch((err: any) => {
+          const msg = String(err?.message || '');
+          if (!msg.toLowerCase().includes('not found')) {
+            addNotification('Delete Sync Failed', msg || 'Could not remove product from server.', 'warning', 'products');
+          }
+          void refreshCatalogState();
+        });
+    }
   };
 
   const duplicateProduct = (productId: string): Product | undefined => {
     const orig = products.find((p) => p.id === productId);
     if (!orig) return undefined;
     const newId = `prod-${Date.now().toString(36)}`;
+    const suffix = Math.floor(100 + Math.random() * 900);
     const duplicated: Product = {
       ...orig,
       id: newId,
       name: `${orig.name} (Copy)`,
-      slug: `${orig.slug}-copy-${Math.floor(100 + Math.random() * 900)}`,
+      slug: `${orig.slug}-copy-${suffix}`,
       createdAt: new Date().toISOString(),
       salesCount: 0,
       variants: orig.variants.map((v, idx) => ({
         ...v,
         id: `var-${newId}-${idx + 1}`,
-        sku: `${v.sku}-CPY`,
+        sku: `${v.sku}-CPY-${suffix}`,
         barcode: `${Math.floor(890000000000 + Math.random() * 99999999)}`,
       })),
     };
     setProducts((prev) => [duplicated, ...prev]);
+    setServerPosProducts((prev) => (prev === null ? null : duplicated.channels?.pos !== false ? [duplicated, ...prev] : prev));
     logAuditAction(`Duplicated product ${orig.name}`, 'Products', newId);
     addNotification('Product Duplicated', `Created duplicate: ${duplicated.name}`, 'info', 'products');
+
+    if (isAuthenticatedMerchantUser()) {
+      const apiPayload: ProductApiPayload = {
+        name: duplicated.name,
+        slug: duplicated.slug,
+        brand: duplicated.brand,
+        category: duplicated.category,
+        subcategory: duplicated.subcategory,
+        description: duplicated.description,
+        shortDescription: duplicated.shortDescription,
+        unit: duplicated.unit,
+        productType: duplicated.productType,
+        status: duplicated.status,
+        channels: duplicated.channels,
+        taxRate: duplicated.taxRate,
+        tags: duplicated.tags,
+        images: duplicated.images,
+        featured: duplicated.featured,
+        variants: duplicated.variants.map((v) => ({
+          sku: v.sku,
+          barcode: v.barcode,
+          name: v.name,
+          attributes: v.attributes || {},
+          costPrice: Number(v.costPrice || 0).toFixed(2),
+          retailPrice: Number(v.retailPrice || 0).toFixed(2),
+          wholesalePrice: Number(v.wholesalePrice ?? v.retailPrice ?? 0).toFixed(2),
+          memberPrice: Number(v.memberPrice ?? v.retailPrice ?? 0).toFixed(2),
+          minSellingPrice: Number(v.minSellingPrice ?? v.costPrice ?? 0).toFixed(2),
+          lowStockThreshold: v.lowStockThreshold ?? 10,
+          image: v.image,
+        })),
+      };
+
+      void productService
+        .createProduct(apiPayload)
+        .then(async (res) => {
+          const saved = normalizeServerProduct(res.data);
+          for (let i = 0; i < saved.variants.length; i++) {
+            const savedVar = saved.variants[i];
+            const srcVar = duplicated.variants[i];
+            const stockEntries = Object.entries(srcVar?.stockByLocation || {}).filter(([, qty]) => Number(qty) > 0);
+            const persistedStock: Record<string, number> = {};
+            for (const [locId, qty] of stockEntries) {
+              if (hasServerLocations && !locations.some((l) => l.id === locId)) continue;
+              persistedStock[locId] = Number(qty);
+              await productService
+                .recordOpeningBalance({
+                  locationId: locId,
+                  variantId: savedVar.id,
+                  quantity: Number(qty),
+                  unitCost: Number(savedVar.costPrice || 0).toFixed(2),
+                  idempotencyKey: `dup-${saved.id}-${savedVar.id}-${locId}`,
+                  notes: `Duplicated product opening balance for ${saved.name}`,
+                })
+                .catch(() => null);
+            }
+            savedVar.stockByLocation = Object.keys(persistedStock).length > 0 ? persistedStock : savedVar.stockByLocation;
+          }
+          setProducts((prev) => prev.map((p) => (p.id === newId ? saved : p)));
+          await refreshPosState();
+        })
+        .catch((err: any) => {
+          addNotification('Duplicate Sync Failed', err?.message || 'Could not persist duplicated product to server.', 'warning', 'products');
+          void refreshCatalogState();
+        });
+    }
+
     return duplicated;
   };
 
@@ -1024,6 +1269,36 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     logAuditAction(`Approved Stock Adjustment ${adjNumber}`, 'Inventory', adjNumber, undefined, `Items: ${adjData.items.length}`);
     addNotification('Stock Adjustment Applied', `${adjNumber} processed for ${adjData.locationName}.`, 'warning', 'stock');
+
+    if (isAuthenticatedMerchantUser()) {
+      void Promise.all(
+        adjData.items
+          .filter((item) => item.variance !== 0)
+          .map((item) =>
+            productService.recordInventoryAdjustment({
+              locationId: adjData.locationId,
+              variantId: item.variantId,
+              quantityChange: item.variance,
+              reason: `${adjData.reason}: ${adjData.notes || 'Manual stocktake count correction'}`,
+              unitCost: Number(item.unitCost || 0).toFixed(2),
+              notes: adjData.notes,
+              idempotencyKey: `adj:${id}:${item.variantId}`,
+            })
+          )
+      )
+        .then(() => {
+          void refreshPosState(adjData.locationId);
+        })
+        .catch((err: any) => {
+          addNotification(
+            'Stock Sync Failed',
+            err?.message || 'Adjustment saved locally only; server inventory rejected update.',
+            'warning',
+            'stock'
+          );
+          void refreshPosState(adjData.locationId);
+        });
+    }
   };
 
   // Stock Transfers
@@ -2068,6 +2343,7 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     terminalId: s.terminal_id || 'Terminal 01',
     status: s.status === 'OPEN' ? 'Open' : 'Closed',
     cashierName: s.cashier_name || 'Cashier',
+    closingActor: s.closing_actor || undefined,
     openingCash: Number(s.opening_cash || 0),
     closingCashCalculated: Number(s.expected_cash || 0),
     closingCashActual: s.counted_cash == null ? 0 : Number(s.counted_cash),
@@ -2083,6 +2359,18 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     totalRefunds: Number(s.summary?.total_refunds || 0),
     cashInTotal: Number(s.summary?.cash_in_total || 0),
     cashOutTotal: Number(s.summary?.cash_out_total || 0),
+    cashMovements: Array.isArray(s.movements)
+      ? s.movements.map((m: any) => ({
+          id: m.id,
+          type: m.type,
+          amount: Number(m.amount || 0),
+          reason: m.reason || '',
+          cashierName: m.performed_by || s.cashier_name || 'Cashier',
+          performedAt: m.created_at || m.performed_at || new Date().toISOString(),
+        }))
+      : undefined,
+    notes: s.reconciliation?.notes || undefined,
+    reconciliation: s.reconciliation || undefined,
   });
 
   const refreshPosState = async (overrideLocationId?: string): Promise<void> => {
@@ -2140,6 +2428,8 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Ignore transient location fetch errors
     }
 
+    await refreshCatalogState(effectiveLocationId);
+
     try {
       const sessUrl =
         resolvedFromServerLocations || overrideLocationId
@@ -2172,7 +2462,8 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (prodRes.ok) {
         const prodData = await prodRes.json().catch(() => null);
         if (Array.isArray(prodData?.products)) {
-          setServerPosProducts(prodData.products);
+          const normalizedPos = prodData.products.map(normalizeServerProduct);
+          setServerPosProducts(normalizedPos);
         }
       }
     } catch {
@@ -2180,58 +2471,103 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const addPosCashMovement = (
+  const addPosCashMovement = async (
     type: 'Cash In' | 'Cash Out',
     amount: number,
     reason: string,
     approvedBy?: string
-  ) => {
-    if (amount <= 0) return;
+  ): Promise<void> => {
+    const cleanReason = reason.trim();
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error('Cash movement amount must be greater than zero.');
+    }
+    if (!cleanReason) {
+      throw new Error('A reason is required for register cash movements.');
+    }
+    if (posShift.status !== 'Open' || !posShift.id) {
+      throw new Error('Open a POS register shift before recording Cash Paid-In or Paid-Out movements.');
+    }
+
+    const persistedReason = (approvedBy ? `${cleanReason} (Approved: ${approvedBy})` : cleanReason).slice(0, 240);
+    const roundedAmount = Math.round(amount * 100) / 100;
     const now = new Date().toISOString();
-    const movement: CashMovement = {
-      id: `mvt-${Date.now()}`,
-      type,
-      amount,
-      reason,
-      cashierName: posShift.cashierName || 'Elena Rostova',
-      performedAt: now,
-      approvedBy,
-    };
+    let movementId = `mvt-${Date.now()}`;
+    let performedBy = posShift.cashierName || authClient.getUser()?.email || 'Cashier';
 
-    setPosShift((prev) => {
-      const currentIn = prev.cashInTotal || 0;
-      const currentOut = prev.cashOutTotal || 0;
-      const newIn = type === 'Cash In' ? currentIn + amount : currentIn;
-      const newOut = type === 'Cash Out' ? currentOut + amount : currentOut;
-      const movements = [...(prev.cashMovements || []), movement];
-      const delta = type === 'Cash In' ? amount : -amount;
-      const newCalculatedCash = Math.max(0, prev.closingCashCalculated + delta);
-
-      return {
-        ...prev,
-        cashInTotal: newIn,
-        cashOutTotal: newOut,
-        cashMovements: movements,
-        closingCashCalculated: newCalculatedCash,
+    const authUser = authClient.getUser();
+    if (authUser && posShift.id) {
+      const response = await fetch(`/api/pos/sessions/${encodeURIComponent(posShift.id)}/cash-movement`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          ...authClient.getAuthHeaders(),
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          type,
+          amount: roundedAmount.toFixed(2),
+          reason: persistedReason,
+        }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(body?.error?.message || 'Unable to record cash movement on POS server.');
+      }
+      if (body?.movement?.id) {
+        movementId = body.movement.id;
+        performedBy = body.movement.performed_by || performedBy;
+      }
+      if (body?.session) {
+        setPosShift(mapServerShiftToPosShift(body.session));
+      } else {
+        await refreshPosState();
+      }
+    } else {
+      const movement: CashMovement = {
+        id: movementId,
+        type,
+        amount: roundedAmount,
+        reason: persistedReason,
+        cashierName: performedBy,
+        performedAt: now,
+        approvedBy,
       };
-    });
+      setPosShift((prev) => {
+        const currentIn = prev.cashInTotal || 0;
+        const currentOut = prev.cashOutTotal || 0;
+        const newIn = type === 'Cash In' ? currentIn + roundedAmount : currentIn;
+        const newOut = type === 'Cash Out' ? currentOut + roundedAmount : currentOut;
+        const movements = [...(prev.cashMovements || []), movement];
+        const delta = type === 'Cash In' ? roundedAmount : -roundedAmount;
+        const newCalculatedCash = prev.closingCashCalculated + delta;
+
+        return {
+          ...prev,
+          cashInTotal: newIn,
+          cashOutTotal: newOut,
+          cashMovements: movements,
+          closingCashCalculated: newCalculatedCash,
+        };
+      });
+    }
 
     // Record Ledger Entry
     const ledgerEntry: LedgerEntry = {
-      id: `ledg-mvt-${Date.now()}`,
+      id: `ledg-mvt-${movementId}`,
       timestamp: now,
       transactionNumber: `TX-CASH-${type === 'Cash In' ? 'IN' : 'OUT'}-${Date.now().toString().slice(-4)}`,
       source: 'POS_CASH_MOVEMENT',
-      description: `POS ${type}: ${reason}${approvedBy ? ` (Approved by ${approvedBy})` : ''}`,
+      description: `POS ${type}: ${persistedReason}`,
       referenceId: posShift.id,
       accountDebited: type === 'Cash In' ? 'POS Cash Drawer' : 'Petty Cash / Store Expense',
       accountCredited: type === 'Cash In' ? 'Cash Float / Bank Deposit' : 'POS Cash Drawer',
-      amount,
+      amount: roundedAmount,
     };
     setLedgerEntries((prev) => [ledgerEntry, ...prev]);
 
-    logAuditAction(`POS Register ${type}`, 'POS', posShift.id, undefined, `${formatCurrency(amount)} - ${reason}`);
-    addNotification(`Register ${type} Recorded`, `${type} of ${formatCurrency(amount)} logged.`, type === 'Cash In' ? 'info' : 'warning', 'pos');
+    logAuditAction(`POS Register ${type}`, 'POS', posShift.id, undefined, `${formatCurrency(roundedAmount)} - ${persistedReason}`);
+    addNotification(`Register ${type} Recorded`, `${type} of ${formatCurrency(roundedAmount)} logged.`, type === 'Cash In' ? 'info' : 'warning', 'pos');
   };
 
   const closePosShift = (
@@ -2881,6 +3217,7 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         hasServerLocations,
         products,
         serverPosProducts,
+        refreshCatalogState,
         addProduct,
         updateProduct,
         deleteProduct,
@@ -3003,6 +3340,7 @@ export const CommerceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         supportedCurrencies,
         convertCurrency,
         formatCurrency,
+        formatDisplayAmount,
         refreshExchangeRates,
         isRatesLoading,
         lastRatesUpdate,

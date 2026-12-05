@@ -14,6 +14,7 @@ import {
   Moon,
   LogOut,
   Settings,
+  Building2,
 } from 'lucide-react';
 import { useCommerce } from '../../context/CommerceContext';
 import { AppNotification, supportApi } from '../../services/supportApi';
@@ -355,6 +356,20 @@ export const Header: React.FC<HeaderProps> = ({
 
               {!isPlatform && (
                 <div className="py-1 border-b border-slate-100 dark:border-slate-800">
+                  {(currentRole === 'Business Owner' || authUser?.role === 'business_owner') && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        window.location.assign('/business');
+                      }}
+                      className="w-full text-left px-4 py-2.5 min-h-[44px] text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 flex items-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <Building2 className="w-4 h-4 text-indigo-500 flex-shrink-0" />
+                      <span>Merchant Portal</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     role="menuitem"

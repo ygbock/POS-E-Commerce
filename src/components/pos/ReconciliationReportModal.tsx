@@ -1,27 +1,19 @@
-import React, { useRef } from 'react';
+import React, { useRef, useEffect } from 'react';
 import { PosShift } from '../../types';
 import { useCommerce } from '../../context/CommerceContext';
+import { modalManager } from '../../services/modalManager';
+import { getBillDefinitionsForCurrency } from '../../utils/cashDenominations';
 import {
   FileText,
   Printer,
   Download,
   X,
-  CheckCircle2,
-  AlertTriangle,
   Landmark,
-  ShieldCheck,
-  UserCheck,
-  Building2,
-  Calendar,
-  Clock,
   DollarSign,
   TrendingUp,
   Receipt,
   Scale,
   Banknote,
-  ArrowDownLeft,
-  ArrowUpRight,
-  Hash
 } from 'lucide-react';
 
 interface ReconciliationReportModalProps {
@@ -35,18 +27,35 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
   isOpen,
   onClose,
 }) => {
-  const { formatCurrency, currentLocation } = useCommerce();
+  const { formatCurrency, formatDisplayAmount, convertCurrency, currentCurrency, currentLocation } = useCommerce();
   const reportRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isOpen && shift) {
+      modalManager.registerModal('pos-reconciliation-report-modal', {
+        closeOnEscape: true,
+        onEscape: onClose,
+        titleId: 'pos-reconciliation-report-title',
+      });
+    }
+    return () => {
+      if (isOpen && shift) {
+        modalManager.unregisterModal('pos-reconciliation-report-modal');
+      }
+    };
+  }, [isOpen, shift, onClose]);
 
   if (!isOpen || !shift) return null;
 
+  const currencyDisplaySymbol = currentCurrency?.code === 'SLE' ? 'Le' : (currentCurrency?.symbol || '$');
+  const currencyCodeLabel = currentCurrency?.code || 'USD';
   const recon = shift.reconciliation;
-  const isBalanced = (shift.cashDifference || 0) === 0;
+  const isClosed = shift.status === 'Closed';
   const openedDate = new Date(shift.openedAt);
-  const closedDate = shift.closedAt ? new Date(shift.closedAt) : new Date();
+  const closedDate = isClosed && shift.closedAt ? new Date(shift.closedAt) : new Date();
 
   // Duration calculation
-  const durationMs = closedDate.getTime() - openedDate.getTime();
+  const durationMs = Math.max(0, closedDate.getTime() - openedDate.getTime());
   const durationHours = Math.floor(durationMs / (1000 * 60 * 60));
   const durationMins = Math.floor((durationMs % (1000 * 60 * 60)) / (1000 * 60));
 
@@ -57,110 +66,152 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
   const cashInTotal = shift.cashInTotal || 0;
   const cashOutTotal = shift.cashOutTotal || 0;
   const expectedCash = shift.closingCashCalculated;
-  const primaryActualCash = shift.closingCashActual ?? expectedCash;
-  const secondCountCash = recon?.secondCount ?? primaryActualCash;
-  const variance = primaryActualCash - expectedCash;
+  const primaryActualCash = isClosed ? (shift.closingCashActual ?? expectedCash) : expectedCash;
+  const secondCountCash = isClosed ? (recon?.secondCount ?? primaryActualCash) : expectedCash;
+  const rawVariance = isClosed ? primaryActualCash - expectedCash : 0;
+  const isBalanced = !isClosed || Math.abs(rawVariance) < 0.01;
+  const variance = isBalanced ? 0 : rawVariance;
 
   const netSales = shift.totalSales - shift.totalRefunds;
+  const verifierDisplay = recon?.verifierName || shift.closingActor || shift.cashierName || 'Cashier';
+  const closerDisplay =
+    shift.closingActor ||
+    recon?.supervisorName ||
+    (isClosed ? 'Authorized Closer' : 'Pending Close');
 
   const handlePrint = () => {
     window.print();
   };
 
+  const escapeCsvCell = (value: unknown): string => {
+    const raw = String(value ?? '');
+    const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    if (/[",\r\n]/.test(neutralized)) {
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    }
+    return neutralized;
+  };
+
+  const formatCsvAmount = (baseAmount: number): string => convertCurrency(baseAmount).toFixed(2);
+
   const handleExportCsv = () => {
-    const csvRows = [
+    const movementRows = (shift.cashMovements || []).map((m) => [
+      new Date(m.performedAt).toLocaleString(),
+      m.type,
+      m.reason,
+      m.cashierName || 'Cashier',
+      `${m.type === 'Cash In' ? '+' : '-'}${formatCsvAmount(m.amount)}`,
+    ]);
+
+    const csvRows: (string | number)[][] = [
       ['POS END OF SHIFT RECONCILIATION REPORT'],
+      ['Currency', currencyCodeLabel],
       ['Store Location', currentLocation.name],
       ['Terminal ID', shift.terminalId],
       ['Shift ID', shift.id],
       ['Cashier Name', shift.cashierName],
       ['Opened At', openedDate.toLocaleString()],
-      ['Closed At', closedDate.toLocaleString()],
+      ['Closed At', isClosed ? closedDate.toLocaleString() : 'In Progress'],
       ['Status', shift.status],
       [''],
       ['FINANCIAL SALES SUMMARY'],
-      ['Total Gross Sales', shift.totalSales.toFixed(2)],
-      ['Total Refunds', shift.totalRefunds.toFixed(2)],
-      ['Net Sales', netSales.toFixed(2)],
+      ['Total Gross Sales', formatCsvAmount(shift.totalSales)],
+      ['Total Refunds', formatCsvAmount(shift.totalRefunds)],
+      ['Net Sales', formatCsvAmount(netSales)],
       ['Transactions Count', shift.transactionsCount],
       [''],
       ['TENDER BREAKDOWN'],
-      ['Cash Sales', shift.totalCashSales.toFixed(2)],
-      ['Credit/Debit Cards', shift.totalCardSales.toFixed(2)],
-      ['Mobile Money', shift.totalMobileSales.toFixed(2)],
-      ['Fintech Wallet', shift.totalWalletSales.toFixed(2)],
+      ['Cash Sales', formatCsvAmount(shift.totalCashSales)],
+      ['Credit/Debit Cards', formatCsvAmount(shift.totalCardSales)],
+      ['Mobile Money', formatCsvAmount(shift.totalMobileSales)],
+      ['Fintech Wallet', formatCsvAmount(shift.totalWalletSales)],
       [''],
       ['REGISTER CASH DRAWER BALANCING'],
-      ['Opening Cash Float', openingFloat.toFixed(2)],
-      ['+ Cash Sales Collections', cashSales.toFixed(2)],
-      ['- Cash Refunds Processed', cashRefunds.toFixed(2)],
-      ['+ Paid-In Cash Additions', cashInTotal.toFixed(2)],
-      ['- Paid-Out Cash Expenses', cashOutTotal.toFixed(2)],
-      ['= Expected Cash in Drawer', expectedCash.toFixed(2)],
-      ['Physical Primary Count', primaryActualCash.toFixed(2)],
-      ['Physical Second Verification Count', secondCountCash.toFixed(2)],
-      ['Cash Variance (Overage/Shortage)', variance.toFixed(2)],
-      ['Variance Reason Classification', recon?.varianceReason || 'N/A'],
+      ['Opening Cash Float', formatCsvAmount(openingFloat)],
+      ['+ Cash Sales Collections', formatCsvAmount(cashSales)],
+      ['- Cash Refunds Processed', formatCsvAmount(cashRefunds)],
+      ['+ Paid-In Cash Additions', formatCsvAmount(cashInTotal)],
+      ['- Paid-Out Cash Expenses', formatCsvAmount(cashOutTotal)],
+      ['= Expected Cash in Drawer', formatCsvAmount(expectedCash)],
+      ['Physical Primary Count', isClosed ? formatCsvAmount(primaryActualCash) : 'Pending Close'],
+      ['Physical Second Verification Count', isClosed ? formatCsvAmount(secondCountCash) : 'Pending Close'],
+      ['Cash Variance (Overage/Shortage)', isClosed ? formatCsvAmount(variance) : '0.00'],
+      ['Variance Reason Classification', recon?.varianceReason || (isClosed ? 'Balanced' : 'Pending Close')],
+      ['Reconciliation Notes', recon?.notes || shift.notes || ''],
       [''],
       ['RECONCILIATION SIGN-OFF'],
-      ['Double Check Verifier', recon?.verifierName || 'N/A'],
-      ['Supervisor Sign-off', recon?.supervisorName || 'N/A'],
-      ['Supervisor Approved', recon?.supervisorApproved ? 'YES' : 'NO'],
-      ['General Ledger Reference', recon?.ledgerEntryId || 'N/A'],
+      ['Double Check Verifier', isClosed ? verifierDisplay : 'Pending Close'],
+      ['Closing Actor / Sign-off', closerDisplay],
+      ['General Ledger Reference', recon?.ledgerEntryId || `ledg-shf-${shift.id}`],
     ];
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + csvRows.map((e) => e.join(',')).join('\n');
-    const encodedUri = encodeURI(csvContent);
+    if (movementRows.length > 0) {
+      csvRows.push([''], ['CASH MOVEMENTS (PAID-IN / PAID-OUT)'], ['Time', 'Type', 'Reason', 'Performed By', 'Amount'], ...movementRows);
+    }
+
+    const csvText = csvRows.map((row) => row.map(escapeCsvCell).join(',')).join('\n');
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', url);
     link.setAttribute('download', `Reconciliation_Report_${shift.id}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden my-auto max-h-[94vh] flex flex-col">
+    <div
+      className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pos-reconciliation-report-title"
+    >
+      <div className="bg-white dark:bg-slate-900 border-0 sm:border sm:border-slate-200 dark:sm:border-slate-800 rounded-none sm:rounded-3xl w-full sm:max-w-2xl shadow-2xl overflow-hidden h-[100dvh] sm:h-auto sm:max-h-[94dvh] flex flex-col">
         {/* Header Bar */}
-        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0 border-b border-slate-800">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-2xl bg-sky-500/20 text-sky-400 border border-sky-500/30 flex items-center justify-center shadow-md">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0 border-b border-slate-800">
+          <div className="flex items-center space-x-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-sky-500/20 text-sky-400 border border-sky-500/30 flex items-center justify-center shadow-md shrink-0">
               <FileText className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="font-extrabold text-sm sm:text-base tracking-tight text-white flex items-center gap-2">
-                <span>End-of-Shift Reconciliation Report</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-800 border border-slate-700 text-slate-300">
+            <div className="min-w-0">
+              <h3 id="pos-reconciliation-report-title" className="font-extrabold text-sm sm:text-base tracking-tight text-white flex flex-wrap items-center gap-2">
+                <span className="truncate">Shift Reconciliation Report</span>
+                <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-slate-800 border border-slate-700 text-slate-300 truncate max-w-[140px]">
                   {shift.id}
                 </span>
               </h3>
-              <p className="text-[11px] text-slate-400 font-medium">
+              <p className="text-[11px] text-slate-400 font-medium truncate">
                 {currentLocation.name} • {shift.terminalId} • Cashier: {shift.cashierName}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
             <button
+              type="button"
               onClick={handleExportCsv}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold"
+              className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold"
               title="Export CSV Data"
             >
-              <Download className="w-4 h-4" />
+              <Download className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">CSV</span>
             </button>
             <button
+              type="button"
               onClick={handlePrint}
-              className="p-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-md shadow-sky-600/20"
+              className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold shadow-md shadow-sky-600/20"
               title="Print Official Document"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Print Report</span>
             </button>
             <button
+              type="button"
               onClick={onClose}
-              className="p-2 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-11 h-11 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              aria-label="Close reconciliation report"
             >
               <X className="w-5 h-5" />
             </button>
@@ -168,7 +219,7 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
         </div>
 
         {/* Scrollable Printable Document Body */}
-        <div ref={reportRef} className="p-4 sm:p-6 overflow-y-auto space-y-6 text-slate-900 dark:text-slate-100 text-xs">
+        <div ref={reportRef} className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto space-y-6 text-slate-900 dark:text-slate-100 text-xs">
           {/* Printable Header */}
           <div className="text-center pb-4 border-b border-slate-200 dark:border-slate-800 space-y-1">
             <h2 className="text-lg font-black uppercase tracking-wider text-slate-900 dark:text-white">
@@ -177,7 +228,7 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
             <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">
               REGISTER TILL AUDIT & SHIFT RECONCILIATION STATEMENT
             </p>
-            <p className="text-[11px] font-mono text-slate-400">
+            <p className="text-[11px] font-mono text-slate-400 break-all">
               Terminal: {shift.terminalId} • Shift ID: {shift.id} • Cashier: {shift.cashierName}
             </p>
           </div>
@@ -186,25 +237,27 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700/80">
             <div>
               <span className="text-[10px] font-bold text-slate-400 uppercase block">Opened At</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
+              <span className="font-semibold text-slate-800 dark:text-slate-200 ui-number">
                 {openedDate.toLocaleDateString()} {openedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
             </div>
             <div>
               <span className="text-[10px] font-bold text-slate-400 uppercase block">Closed At</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                {closedDate.toLocaleDateString()} {closedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              <span className="font-semibold text-slate-800 dark:text-slate-200 ui-number">
+                {isClosed
+                  ? `${closedDate.toLocaleDateString()} ${closedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                  : 'In Progress'}
               </span>
             </div>
             <div>
               <span className="text-[10px] font-bold text-slate-400 uppercase block">Shift Duration</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
+              <span className="font-semibold text-slate-800 dark:text-slate-200 ui-number">
                 {durationHours}h {durationMins}m
               </span>
             </div>
             <div>
               <span className="text-[10px] font-bold text-slate-400 uppercase block">Terminal Status</span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200">
                 {shift.status}
               </span>
             </div>
@@ -334,69 +387,68 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Primary Physical Count</span>
-                <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
-                  {formatCurrency(primaryActualCash)}
+                <span className="text-sm font-black font-mono text-slate-900 dark:text-white ui-number">
+                  {isClosed ? formatCurrency(primaryActualCash) : 'Pending Close'}
                 </span>
               </div>
               <div className="p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Secondary Double Check</span>
-                <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
-                  {formatCurrency(secondCountCash)}
+                <span className="text-sm font-black font-mono text-slate-900 dark:text-white ui-number">
+                  {isClosed ? formatCurrency(secondCountCash) : 'Pending Close'}
                 </span>
               </div>
               <div className={`p-3 rounded-xl border ${
-                isBalanced
+                !isClosed
+                  ? 'bg-slate-100 border-slate-200 dark:bg-slate-800 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                  : isBalanced
                   ? 'bg-emerald-50 border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
                   : 'bg-rose-50 border-rose-200 dark:bg-rose-950/40 dark:border-rose-800 text-rose-800 dark:text-rose-300'
               }`}>
                 <span className="text-[10px] font-bold uppercase block opacity-80">Reconciliation Variance</span>
-                <span className="text-sm font-black font-mono">
-                  {variance > 0 ? '+' : ''}{formatCurrency(variance)}
-                  <span className="text-[10px] font-sans font-bold ml-1">
-                    ({isBalanced ? 'Balanced' : variance > 0 ? 'Overage' : 'Shortage'})
-                  </span>
+                <span className="text-sm font-black font-mono ui-number">
+                  {isClosed ? (
+                    <>
+                      {variance > 0 ? '+' : ''}{formatCurrency(variance)}
+                      <span className="text-[10px] font-sans font-bold ml-1">
+                        ({isBalanced ? 'Balanced' : variance > 0 ? 'Overage' : 'Shortage'})
+                      </span>
+                    </>
+                  ) : (
+                    'Pending Close'
+                  )}
                 </span>
               </div>
             </div>
 
             {/* Denomination Matrix if captured */}
-            {recon?.denominations && (
-              <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-                <p className="font-bold text-[11px] text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                  Physical Cash Denomination Count Matrix
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 text-center font-mono text-[11px]">
-                  <div className="p-1.5 bg-white dark:bg-slate-900 rounded border">
-                    <span className="text-[9px] text-slate-400 block">$100s</span>
-                    <strong className="text-slate-800 dark:text-slate-200">{recon.denominations.hundreds}</strong>
-                  </div>
-                  <div className="p-1.5 bg-white dark:bg-slate-900 rounded border">
-                    <span className="text-[9px] text-slate-400 block">$50s</span>
-                    <strong className="text-slate-800 dark:text-slate-200">{recon.denominations.fifties}</strong>
-                  </div>
-                  <div className="p-1.5 bg-white dark:bg-slate-900 rounded border">
-                    <span className="text-[9px] text-slate-400 block">$20s</span>
-                    <strong className="text-slate-800 dark:text-slate-200">{recon.denominations.twenties}</strong>
-                  </div>
-                  <div className="p-1.5 bg-white dark:bg-slate-900 rounded border">
-                    <span className="text-[9px] text-slate-400 block">$10s</span>
-                    <strong className="text-slate-800 dark:text-slate-200">{recon.denominations.tens}</strong>
-                  </div>
-                  <div className="p-1.5 bg-white dark:bg-slate-900 rounded border">
-                    <span className="text-[9px] text-slate-400 block">$5s</span>
-                    <strong className="text-slate-800 dark:text-slate-200">{recon.denominations.fives}</strong>
-                  </div>
-                  <div className="p-1.5 bg-white dark:bg-slate-900 rounded border">
-                    <span className="text-[9px] text-slate-400 block">$1s</span>
-                    <strong className="text-slate-800 dark:text-slate-200">{recon.denominations.ones}</strong>
-                  </div>
-                  <div className="p-1.5 bg-white dark:bg-slate-900 rounded border">
-                    <span className="text-[9px] text-slate-400 block">Coins</span>
-                    <strong className="text-slate-800 dark:text-slate-200">${recon.denominations.coins?.toFixed(2) || '0.00'}</strong>
+            {recon?.denominations && (() => {
+              const baseBills = getBillDefinitionsForCurrency(currencyCodeLabel);
+              const hasLegacyHighBills =
+                currencyCodeLabel === 'SLE' &&
+                ((recon.denominations.hundreds || 0) > 0 || (recon.denominations.fifties || 0) > 0);
+              const reportBills = hasLegacyHighBills ? getBillDefinitionsForCurrency('USD') : baseBills;
+              return (
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                  <p className="font-bold text-[11px] text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+                    Physical Cash Denomination Count Matrix
+                  </p>
+                  <div className={`grid grid-cols-2 sm:grid-cols-3 gap-2 text-center font-mono text-[11px] ${reportBills.length === 5 ? 'md:grid-cols-6' : 'md:grid-cols-7'}`}>
+                    {reportBills.map((bill) => (
+                      <div key={bill.key} className="p-1.5 bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-700">
+                        <span className="text-[9px] text-slate-400 block">{currencyDisplaySymbol}{bill.value}s</span>
+                        <strong className="text-slate-800 dark:text-slate-200 ui-number">
+                          {recon.denominations?.[bill.key] ?? 0}
+                        </strong>
+                      </div>
+                    ))}
+                    <div className="p-1.5 bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-700">
+                      <span className="text-[9px] text-slate-400 block">Coins</span>
+                      <strong className="text-slate-800 dark:text-slate-200 ui-number">{formatDisplayAmount(recon.denominations.coins || 0)}</strong>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* 3. CASH MOVEMENTS LOG (PAID-IN / PAID-OUT) */}
@@ -414,26 +466,26 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
                       <th className="p-2.5">Time</th>
                       <th className="p-2.5">Type</th>
                       <th className="p-2.5">Reason</th>
-                      <th className="p-2.5">Approved By</th>
+                      <th className="p-2.5">Performed By</th>
                       <th className="p-2.5 text-right">Amount</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                     {shift.cashMovements.map((m) => (
                       <tr key={m.id}>
-                        <td className="p-2.5 font-mono text-slate-500">
+                        <td className="p-2.5 font-mono text-slate-500 ui-number">
                           {new Date(m.performedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </td>
                         <td className="p-2.5">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${
                             m.type === 'Cash In' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
                           }`}>
                             {m.type}
                           </span>
                         </td>
                         <td className="p-2.5 font-medium text-slate-800 dark:text-slate-200">{m.reason}</td>
-                        <td className="p-2.5 text-slate-500">{m.approvedBy || 'Standard Cashier'}</td>
-                        <td className="p-2.5 text-right font-mono font-bold">
+                        <td className="p-2.5 text-slate-500">{m.cashierName || m.approvedBy || 'Cashier'}</td>
+                        <td className="p-2.5 text-right font-mono font-bold ui-number">
                           {m.type === 'Cash In' ? '+' : '-'}{formatCurrency(m.amount)}
                         </td>
                       </tr>
@@ -448,24 +500,32 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
           <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
             <h4 className="text-xs font-black uppercase text-slate-800 dark:text-white tracking-wider flex items-center gap-2">
               <Landmark className="w-4 h-4 text-sky-500" />
-              <span>4. General Ledger Double-Entry Audit & Sign-Off</span>
+              <span>4. Reconciliation Audit & Sign-Off</span>
             </h4>
 
             <div className="bg-slate-900 text-white p-4 rounded-2xl space-y-2 border border-slate-800 text-xs">
-              <div className="flex justify-between items-center text-[11px] font-mono border-b border-slate-800 pb-2">
-                <span>GL JOURNAL ENTRY REF: {recon?.ledgerEntryId || `ledg-shf-${shift.id}`}</span>
-                <span className="text-emerald-400 font-bold">POSTED & VERIFIED</span>
+              <div className="flex flex-wrap justify-between items-center gap-2 text-[11px] font-mono border-b border-slate-800 pb-2">
+                <span className="truncate">AUDIT REF: {recon?.ledgerEntryId || `ledg-shf-${shift.id}`}</span>
+                <span className={`font-bold ${isClosed ? 'text-emerald-400' : 'text-amber-400'}`}>
+                  {isClosed ? 'POSTED & VERIFIED' : 'OPEN SHIFT — PROVISIONAL PREVIEW'}
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px] pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1">
                 <div>
                   <span className="text-slate-400 block">Double Check Verifier:</span>
-                  <strong className="text-slate-200">{recon?.verifierName || 'Elena Rostova'}</strong>
+                  <strong className="text-slate-200">{isClosed ? verifierDisplay : 'Pending Close'}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-400 block">Supervisor Approval:</span>
-                  <strong className="text-emerald-400">{recon?.supervisorName || 'Marcus Vance'} (PIN Validated)</strong>
+                  <span className="text-slate-400 block">Authorized Closer / Approval:</span>
+                  <strong className={isClosed ? 'text-emerald-400' : 'text-amber-300'}>{closerDisplay}</strong>
                 </div>
               </div>
+              {(recon?.notes || shift.notes) && (
+                <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-300">
+                  <span className="text-slate-400 block">Audit Notes:</span>
+                  <p className="mt-0.5">{recon?.notes || shift.notes}</p>
+                </div>
+              )}
             </div>
 
             {/* Signature Block */}
@@ -480,10 +540,10 @@ export const ReconciliationReportModal: React.FC<ReconciliationReportModalProps>
               </div>
               <div className="space-y-8">
                 <div className="border-b-2 border-slate-300 dark:border-slate-700 pb-1">
-                  <span className="font-script text-lg text-slate-700 dark:text-slate-300">{recon?.supervisorName || 'Marcus Vance'}</span>
+                  <span className="font-script text-lg text-slate-700 dark:text-slate-300">{closerDisplay}</span>
                 </div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Store Manager / Supervisor Sign-off
+                  Authorized Closer / Manager Sign-Off
                 </span>
               </div>
             </div>

@@ -536,7 +536,7 @@ export const DiscoveryLocationsPanel: React.FC<DiscoveryLocationsPanelProps> = (
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                     City / Town
@@ -546,7 +546,7 @@ export const DiscoveryLocationsPanel: React.FC<DiscoveryLocationsPanelProps> = (
                     value={locForm.city}
                     onChange={(e) => setLocForm({ ...locForm, city: e.target.value })}
                     placeholder="Freetown"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div className="space-y-1">
@@ -558,7 +558,7 @@ export const DiscoveryLocationsPanel: React.FC<DiscoveryLocationsPanelProps> = (
                     value={locForm.district}
                     onChange={(e) => setLocForm({ ...locForm, district: e.target.value })}
                     placeholder="Western Urban"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div className="space-y-1">
@@ -570,7 +570,7 @@ export const DiscoveryLocationsPanel: React.FC<DiscoveryLocationsPanelProps> = (
                     value={locForm.region}
                     onChange={(e) => setLocForm({ ...locForm, region: e.target.value })}
                     placeholder="Western Area"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>

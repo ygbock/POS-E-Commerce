@@ -39,9 +39,13 @@ async function main() {
   assert.match(login, /fetch\('\/api\/merchant\/me'/);
   assert.match(login, /requestedWorkspace/);
   assert.match(login, /businessId: assignedBusiness\.id/);
-  assert.match(login, /window\.location\.assign\('\/business\/'/);
+  assert.match(login, /window\.location\.assign\('\/business'\)/);
+  assert.doesNotMatch(login, /window\.location\.assign\('\/business\/'/);
   assert.match(login, /'\/inventory': 'inventory'/);
   assert.match(login, /'\/pos': 'pos'/);
+
+  const appSource = read('src/App.tsx');
+  assert.match(appSource, /if \(isMerchantSigninPath\) \{\s*return <LoginPage mode="business"/);
 
   console.log('Authentication routing and platform credential regression contract passed.');
 }

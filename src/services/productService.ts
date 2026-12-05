@@ -1,5 +1,16 @@
-import { Product, ProductVariant, CatalogAttribute } from '../types';
+import { Product, ProductVariant, CatalogAttribute, Category, Brand } from '../types';
 import { authClient } from './authClient';
+
+async function extractApiError(res: Response, fallback: string): Promise<string> {
+  const err = await res.json().catch(() => null);
+  if (!err) return fallback;
+  if (typeof err.error === 'string' && err.error.trim()) return err.error;
+  if (err.error && typeof err.error === 'object' && typeof err.error.message === 'string') {
+    return err.error.message;
+  }
+  if (typeof err.message === 'string' && err.message.trim()) return err.message;
+  return fallback;
+}
 
 export interface ProductApiVariant {
   id?: string;
@@ -131,11 +142,11 @@ class ProductService {
     const res = await fetch(`${this.baseUrl}/products`, {
       method: 'POST',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
       body: JSON.stringify(product),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Failed to create product');
+      throw new Error(await extractApiError(res, 'Failed to create product'));
     }
     return res.json();
   }
@@ -147,11 +158,11 @@ class ProductService {
     const res = await fetch(`${this.baseUrl}/products/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
       body: JSON.stringify(product),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Failed to update product');
+      throw new Error(await extractApiError(res, 'Failed to update product'));
     }
     return res.json();
   }
@@ -169,6 +180,7 @@ class ProductService {
     const res = await fetch(`${this.baseUrl}/inventory/opening-balance`, {
       method: 'POST',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
       body: JSON.stringify({
         location_id: input.locationId,
         variant_id: input.variantId,
@@ -179,9 +191,51 @@ class ProductService {
       }),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      const message = typeof err?.error === 'string' ? err.error : err?.error?.message;
-      throw new Error(message || 'Failed to record opening inventory balance');
+      throw new Error(await extractApiError(res, 'Failed to record opening inventory balance'));
+    }
+    return res.json();
+  }
+
+  /** Record an authoritative stock adjustment for a variant at a tenant location. */
+  async recordInventoryAdjustment(input: {
+    locationId: string;
+    variantId: string;
+    quantityChange: number;
+    reason: string;
+    unitCost?: string;
+    notes?: string;
+    idempotencyKey: string;
+  }): Promise<{ success: boolean; data: unknown }> {
+    const res = await fetch(`${this.baseUrl}/inventory/adjustments`, {
+      method: 'POST',
+      headers: authClient.getAuthHeaders(),
+      credentials: 'include',
+      body: JSON.stringify({
+        location_id: input.locationId,
+        variant_id: input.variantId,
+        quantity_change: String(input.quantityChange),
+        reason: input.reason,
+        unit_cost: input.unitCost,
+        notes: input.notes,
+        idempotency_key: input.idempotencyKey,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, 'Failed to record inventory adjustment'));
+    }
+    return res.json();
+  }
+
+  /** Idempotently seed starter sample catalog data in PostgreSQL for an empty tenant. */
+  async seedSampleCatalog(locationId?: string): Promise<{ success: boolean; seeded: boolean; count?: number }> {
+    const res = await fetch(`${this.baseUrl}/pos/sample-catalog`, {
+      method: 'POST',
+      headers: authClient.getAuthHeaders(),
+      credentials: 'include',
+      body: JSON.stringify(locationId ? { locationId } : {}),
+    });
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, 'Failed to initialize sample catalog'));
     }
     return res.json();
   }
@@ -193,10 +247,10 @@ class ProductService {
     const res = await fetch(`${this.baseUrl}/products/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Failed to delete product');
+      throw new Error(await extractApiError(res, 'Failed to delete product'));
     }
     return res.json();
   }
@@ -208,11 +262,11 @@ class ProductService {
     const res = await fetch(`${this.baseUrl}/products/${encodeURIComponent(productId)}/variants`, {
       method: 'POST',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
       body: JSON.stringify(variant),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Failed to create variant');
+      throw new Error(await extractApiError(res, 'Failed to create variant'));
     }
     return res.json();
   }
@@ -224,11 +278,11 @@ class ProductService {
     const res = await fetch(`${this.baseUrl}/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}`, {
       method: 'PUT',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
       body: JSON.stringify(variant),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Failed to update variant');
+      throw new Error(await extractApiError(res, 'Failed to update variant'));
     }
     return res.json();
   }
@@ -240,10 +294,10 @@ class ProductService {
     const res = await fetch(`${this.baseUrl}/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}`, {
       method: 'DELETE',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Failed to delete variant');
+      throw new Error(await extractApiError(res, 'Failed to delete variant'));
     }
     return res.json();
   }
@@ -276,9 +330,10 @@ class ProductService {
   }
 
   /** Fetch tenant-scoped catalog categories. */
-  async getCategories(): Promise<{ success: boolean; count: number; data: any[] }> {
+  async getCategories(): Promise<{ success: boolean; count: number; data: Category[] }> {
     const res = await fetch(`${this.baseUrl}/categories`, {
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
     });
     if (!res.ok) throw new Error('Failed to fetch categories');
     return res.json();
@@ -292,15 +347,47 @@ class ProductService {
     subcategories?: string[];
     displayOrder?: number;
     isPosQuickAccess?: boolean;
-  }): Promise<{ success: boolean; data: any }> {
+  }): Promise<{ success: boolean; data: Category }> {
     const res = await fetch(`${this.baseUrl}/categories`, {
       method: 'POST',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
       body: JSON.stringify(category),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Failed to create category');
+      throw new Error(await extractApiError(res, 'Failed to create category'));
+    }
+    return res.json();
+  }
+
+  /** Fetch tenant-scoped catalog brands. */
+  async getBrands(): Promise<{ success: boolean; count: number; data: Brand[] }> {
+    const res = await fetch(`${this.baseUrl}/brands`, {
+      headers: authClient.getAuthHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) throw new Error('Failed to fetch brands');
+    return res.json();
+  }
+
+  /** Create a tenant-scoped catalog brand. */
+  async createBrand(brand: {
+    name: string;
+    slug?: string;
+    logoUrl?: string;
+    countryOfOrigin?: string;
+    website?: string;
+    description?: string;
+    isActive?: boolean;
+  }): Promise<{ success: boolean; data: Brand }> {
+    const res = await fetch(`${this.baseUrl}/brands`, {
+      method: 'POST',
+      headers: authClient.getAuthHeaders(),
+      credentials: 'include',
+      body: JSON.stringify(brand),
+    });
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, 'Failed to create brand'));
     }
     return res.json();
   }
@@ -312,11 +399,11 @@ class ProductService {
     const res = await fetch(`${this.baseUrl}/attributes`, {
       method: 'POST',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
       body: JSON.stringify(attribute),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Failed to create attribute');
+      throw new Error(await extractApiError(res, 'Failed to create attribute'));
     }
     return res.json();
   }
@@ -328,11 +415,11 @@ class ProductService {
     const res = await fetch(`${this.baseUrl}/attributes/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
       body: JSON.stringify(attribute),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Failed to update attribute');
+      throw new Error(await extractApiError(res, 'Failed to update attribute'));
     }
     return res.json();
   }
@@ -344,10 +431,10 @@ class ProductService {
     const res = await fetch(`${this.baseUrl}/attributes/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: authClient.getAuthHeaders(),
+      credentials: 'include',
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Failed to delete attribute');
+      throw new Error(await extractApiError(res, 'Failed to delete attribute'));
     }
     return res.json();
   }

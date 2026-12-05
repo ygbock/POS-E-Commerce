@@ -11,6 +11,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { useCommerce } from '../../context/CommerceContext';
+import { authClient } from '../../services/authClient';
 import { isPlatformRole } from '../platform/platformAccess';
 
 interface AdminMobileBottomNavProps {
@@ -142,7 +143,11 @@ export const AdminMobileBottomNav: React.FC<AdminMobileBottomNavProps> = ({
           id="mobile-nav-storefront"
           onClick={() => setActiveTab('storefront')}
           className="flex flex-col items-center justify-center min-h-[48px] px-2.5 rounded-xl text-emerald-400 hover:text-emerald-300 active:scale-95 transition-all cursor-pointer border border-emerald-500/30 bg-emerald-500/10"
-          title="View Customer Storefront"
+          title={`View Customer Storefront (${
+            authClient.getUser()?.organizationSlug && authClient.getUser()?.organizationSlug !== 'default'
+              ? `/store/${authClient.getUser()?.organizationSlug}/`
+              : '/store'
+          })`}
         >
           <Store className="w-4 h-4 text-emerald-400" />
           <span className="text-[9px] font-extrabold tracking-tight mt-0.5 text-emerald-300">Store</span>

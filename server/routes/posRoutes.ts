@@ -1,12 +1,14 @@
 import { Router, Request, Response } from 'express';
+import { createHash, randomUUID } from 'node:crypto';
 import { requireAuth, requirePermission, requireTenantAccess } from '../middleware/auth';
 import { PERMISSIONS } from '../auth/roles';
 import { PosService } from '../services/posService';
-import { PosRepository } from '../repositories/posRepository';
+import { PosRepository, stripReturnFingerprintPrefix } from '../repositories/posRepository';
 import { OrderRepository } from '../repositories/orderRepository';
 import { DatabaseClient, getDatabaseClient } from '../db/client';
-import { parseExactMoney, parseExactQuantity, parseQtyToScaled } from '../inventory/inventoryPolicies';
+import { formatScaledToQtyString, parseExactMoney, parseExactQuantity, parseQtyToScaled } from '../inventory/inventoryPolicies';
 import { SubscriptionService } from '../services/subscriptionService';
+import { seedSampleCatalogForOrg } from '../services/sampleCatalogSeeder';
 
 // ============================================================================
 // STRICT INPUT VALIDATION UTILITIES (Rejects non-strings and whitespace)
@@ -306,7 +308,9 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
         const balancesByVariant = new Map<string, Record<string, number>>();
         if (variantIds.length > 0) {
           const balancesRes = await db.query<any>(
-            `SELECT variant_id, location_id, available_quantity::text, on_hand_quantity::text
+            `SELECT variant_id, location_id,
+                    available::text AS available_quantity,
+                    on_hand::text AS on_hand_quantity
                FROM inventory_balances
               WHERE organization_id = $1
                 AND variant_id = ANY($2::varchar[])`,
@@ -377,6 +381,45 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
   );
 
   /**
+   * POST /api/pos/sample-catalog
+   * Idempotently seed starter sample catalog products, categories, brands, variants,
+   * and opening inventory balances into PostgreSQL for the caller's tenant if empty.
+   */
+  router.post(
+    '/sample-catalog',
+    requireAuth(),
+    requirePermission(PERMISSIONS.POS_VIEW),
+    requireTenantAccess(),
+    async (req: Request, res: Response) => {
+      try {
+        const orgId = req.auth!.organizationId;
+        const actor = req.auth!.email || req.auth!.userId || 'system';
+        const requestedLocationId =
+          typeof req.body?.locationId === 'string' && req.body.locationId.trim()
+            ? req.body.locationId.trim()
+            : undefined;
+
+        const result = await seedSampleCatalogForOrg(db, orgId, actor, requestedLocationId);
+        if (!result.seeded) {
+          return res.json({
+            success: true,
+            seeded: false,
+            message: 'Tenant catalog already initialized.',
+          });
+        }
+
+        res.status(200).json({
+          success: true,
+          seeded: true,
+          count: result.count,
+        });
+      } catch (err) {
+        handlePosRouteError(res, err);
+      }
+    }
+  );
+
+  /**
    * GET /api/pos/products/search
    * Search catalog products/variants for POS cashier flow
    */
@@ -439,10 +482,17 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
         const offset = req.query.offset ? parseInt(req.query.offset.toString(), 10) : 0;
 
         const sessions = await posRepo.listSessions({ orgId, locationId, limit, offset });
+        const sessionIds = sessions.map((s) => s.id);
+        const [movementsMap, reconciliationMap] = await Promise.all([
+          posRepo.listCashMovementsForSessions(sessionIds, orgId),
+          posRepo.getSessionReconciliationMap(sessionIds, orgId),
+        ]);
         const sessionsWithSummary = await Promise.all(
           sessions.map(async (session) => ({
             ...session,
             summary: await posRepo.getSessionSummary(session.id, orgId),
+            movements: movementsMap.get(session.id) || [],
+            reconciliation: reconciliationMap.get(session.id) || undefined,
           }))
         );
         res.json({ success: true, sessions: sessionsWithSummary });
@@ -503,9 +553,22 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
           throw new Error(`SESSION_NOT_FOUND: POS Session '${id}' not found.`);
         }
 
-        const movements = await posRepo.listCashMovements(id);
+        const [summary, movements, reconMap] = await Promise.all([
+          posRepo.getSessionSummary(id, orgId),
+          posRepo.listCashMovements(id),
+          posRepo.getSessionReconciliationMap([id], orgId),
+        ]);
 
-        res.json({ success: true, session, movements });
+        res.json({
+          success: true,
+          session: {
+            ...session,
+            summary,
+            movements,
+            reconciliation: reconMap.get(id) || undefined,
+          },
+          movements,
+        });
       } catch (err) {
         handlePosRouteError(res, err);
       }
@@ -525,7 +588,7 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
       try {
         const orgId = req.auth!.organizationId;
         const { id } = req.params;
-        const { countedCash } = req.body;
+        const { countedCash, secondCount, varianceReason, notes, denominations } = req.body;
 
         if (countedCash === undefined) {
           return res.status(400).json({
@@ -535,10 +598,33 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
         }
 
         const validCountedCash = validateHTTPMoney(countedCash, 'countedCash');
+        const validSecondCount =
+          secondCount !== undefined && secondCount !== null && secondCount !== ''
+            ? validateHTTPMoney(String(secondCount), 'secondCount')
+            : undefined;
         const closingActor = req.auth!.email || 'Store Manager';
-        const session = await posService.closeSession(id, orgId, validCountedCash, closingActor);
+        const closedSession = await posService.closeSession(id, orgId, validCountedCash, closingActor, {
+          secondCount: validSecondCount,
+          varianceReason: typeof varianceReason === 'string' ? varianceReason : undefined,
+          notes: typeof notes === 'string' ? notes : undefined,
+          denominations: denominations && typeof denominations === 'object' ? denominations : undefined,
+        });
 
-        res.json({ success: true, session });
+        const [summary, movements, reconMap] = await Promise.all([
+          posRepo.getSessionSummary(id, orgId),
+          posRepo.listCashMovements(id),
+          posRepo.getSessionReconciliationMap([id], orgId),
+        ]);
+
+        res.json({
+          success: true,
+          session: {
+            ...closedSession,
+            summary,
+            movements,
+            reconciliation: reconMap.get(id) || undefined,
+          },
+        });
       } catch (err) {
         handlePosRouteError(res, err);
       }
@@ -559,11 +645,19 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
         const orgId = req.auth!.organizationId;
         const { id } = req.params;
         const { type, amount, reason } = req.body;
+        const cleanReason = typeof reason === 'string' ? reason.trim() : '';
 
-        if (!type || amount === undefined || !reason) {
+        if (!type || amount === undefined || !cleanReason) {
           return res.status(400).json({
             success: false,
-            error: { code: 'VALIDATION_ERROR', message: 'type, amount, and reason are required.' },
+            error: { code: 'VALIDATION_ERROR', message: 'type, amount, and non-empty reason are required.' },
+          });
+        }
+
+        if (cleanReason.length > 240) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'VALIDATION_ERROR', message: 'reason must be 240 characters or fewer.' },
           });
         }
 
@@ -576,9 +670,18 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
 
         const validAmount = validateHTTPMoney(amount, 'amount');
         const performedBy = req.auth!.email || 'Cashier';
-        const movement = await posService.recordCashMovement(id, orgId, type, validAmount, reason, performedBy);
+        const movement = await posService.recordCashMovement(id, orgId, type, validAmount, cleanReason, performedBy);
+        const [updatedSession, summary, movements] = await Promise.all([
+          posRepo.findSessionById(id, orgId),
+          posRepo.getSessionSummary(id, orgId),
+          posRepo.listCashMovements(id),
+        ]);
 
-        res.json({ success: true, movement });
+        res.json({
+          success: true,
+          movement,
+          session: updatedSession ? { ...updatedSession, summary, movements } : undefined,
+        });
       } catch (err) {
         handlePosRouteError(res, err);
       }
@@ -653,8 +756,36 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
   );
 
   /**
+   * GET /api/pos/sales
+   * List recent POS and store orders eligible for receipt lookup and returns
+   */
+  router.get(
+    '/sales',
+    requireAuth(),
+    requirePermission(PERMISSIONS.POS_VIEW),
+    requireTenantAccess(),
+    async (req: Request, res: Response) => {
+      try {
+        const orgId = req.auth!.organizationId;
+        const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+        const limit = typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) : 20;
+
+        const sales = await orderRepo.listReturnEligibleSales({
+          orgId,
+          query: q,
+          limit: Number.isFinite(limit) ? limit : 20,
+        });
+
+        res.json({ success: true, sales });
+      } catch (err) {
+        handlePosRouteError(res, err);
+      }
+    }
+  );
+
+  /**
    * GET /api/pos/sales/:id
-   * Get transaction sale/order by ID
+   * Get transaction sale/order by ID or order number, enriched with prior return quantities & eligibility
    */
   router.get(
     '/sales/:id',
@@ -673,12 +804,114 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
 
         const payment = (await orderRepo.findPaymentByOrderId(sale.order.id, orgId)) || undefined;
 
+        let customerName: string | null = null;
+        if (sale.order.customer_id) {
+          const custRes = await db.query<any>(
+            `SELECT name FROM customers WHERE id = $1 AND organization_id = $2 LIMIT 1`,
+            [sale.order.customer_id, orgId]
+          );
+          customerName = custRes.rows[0]?.name || null;
+        }
+
+        const locRes = await db.query<any>(
+          `SELECT name FROM locations WHERE id = $1 AND organization_id = $2 LIMIT 1`,
+          [sale.order.location_id, orgId]
+        );
+        const locationName: string | null = locRes.rows[0]?.name || null;
+
+        const prevReturns = await posRepo.listReturnsByOrderId(sale.order.id);
+        const returnedByVariantScaled: Record<string, bigint> = {};
+        let totalRefundedCents = 0n;
+
+        const enrichedReturns = await Promise.all(
+          prevReturns.map(async (ret) => {
+            const retItems = await posRepo.getReturnItems(ret.id);
+            const refundParts = ret.refund_amount.split('.');
+            totalRefundedCents +=
+              BigInt(refundParts[0] || '0') * 100n + BigInt((refundParts[1] || '00').padEnd(2, '0').slice(0, 2));
+            for (const ri of retItems) {
+              returnedByVariantScaled[ri.variant_id] =
+                (returnedByVariantScaled[ri.variant_id] || 0n) + parseQtyToScaled(ri.quantity);
+            }
+            return {
+              ...ret,
+              reason: stripReturnFingerprintPrefix(ret.reason),
+              items: retItems,
+            };
+          })
+        );
+
+        const returnedQuantities: Record<string, string> = {};
+        for (const [variantId, scaledQty] of Object.entries(returnedByVariantScaled)) {
+          returnedQuantities[variantId] = formatScaledToQtyString(scaledQty);
+        }
+
+        // Aggregate per-variant purchased qty to expose accurate remaining returnable qty
+        const purchasedByVariantScaled: Record<string, bigint> = {};
+        for (const item of sale.items) {
+          purchasedByVariantScaled[item.variant_id] =
+            (purchasedByVariantScaled[item.variant_id] || 0n) + parseQtyToScaled(item.quantity);
+        }
+
+        const enrichedItems = sale.items.map((item) => {
+          const purchasedScaled = purchasedByVariantScaled[item.variant_id] || 0n;
+          const returnedScaled = returnedByVariantScaled[item.variant_id] || 0n;
+          const remainingScaled = purchasedScaled > returnedScaled ? purchasedScaled - returnedScaled : 0n;
+          return {
+            ...item,
+            returned_quantity: formatScaledToQtyString(returnedScaled),
+            remaining_quantity: formatScaledToQtyString(remainingScaled),
+          };
+        });
+
+        const totalParts = sale.order.total_amount.split('.');
+        const orderTotalCents =
+          BigInt(totalParts[0] || '0') * 100n + BigInt((totalParts[1] || '00').padEnd(2, '0').slice(0, 2));
+        const remainingCents = orderTotalCents > totalRefundedCents ? orderTotalCents - totalRefundedCents : 0n;
+        const totalRefunded = `${totalRefundedCents / 100n}.${(totalRefundedCents % 100n).toString().padStart(2, '0')}`;
+        const remainingRefundable = `${remainingCents / 100n}.${(remainingCents % 100n).toString().padStart(2, '0')}`;
+
         res.json({
           success: true,
-          order: sale.order,
-          items: sale.items,
+          order: {
+            ...sale.order,
+            customer_name: customerName,
+            location_name: locationName,
+          },
+          items: enrichedItems,
           payment,
+          returns: enrichedReturns,
+          returnedQuantities,
+          totalRefunded,
+          remainingRefundable,
         });
+      } catch (err) {
+        handlePosRouteError(res, err);
+      }
+    }
+  );
+
+  /**
+   * GET /api/pos/returns
+   * List recent POS return/refund transactions for the organization
+   */
+  router.get(
+    '/returns',
+    requireAuth(),
+    requirePermission(PERMISSIONS.POS_VIEW),
+    requireTenantAccess(),
+    async (req: Request, res: Response) => {
+      try {
+        const orgId = req.auth!.organizationId;
+        const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+        const limit = typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) : 25;
+
+        const returns = await posRepo.listReturnsByOrg(orgId, {
+          query: q,
+          limit: Number.isFinite(limit) ? limit : 25,
+        });
+
+        res.json({ success: true, returns });
       } catch (err) {
         handlePosRouteError(res, err);
       }
@@ -697,7 +930,7 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
     async (req: Request, res: Response) => {
       try {
         const orgId = req.auth!.organizationId;
-        const { orderId, refundMethod, reason, returnItems } = req.body;
+        const { orderId, refundMethod, reason, returnItems, sessionId } = req.body;
 
         if (!orderId || !refundMethod || !reason || !returnItems || !Array.isArray(returnItems)) {
           return res.status(400).json({
@@ -705,6 +938,14 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
             error: { code: 'VALIDATION_ERROR', message: 'orderId, refundMethod, reason, and returnItems are required.' },
           });
         }
+
+        if (typeof reason !== 'string' || !reason.trim()) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'VALIDATION_ERROR', message: 'reason must be a non-empty string.' },
+          });
+        }
+        const cleanReason = reason.trim().slice(0, 500);
 
         const validatedReturnItems = returnItems.map((item: any, idx: number) => {
           if (!item || typeof item !== 'object') {
@@ -728,12 +969,20 @@ export function createPosRouter(db: DatabaseClient, posService: PosService, subs
           order_id: orderId,
           refund_method: refundMethod,
           performed_by: performedBy,
-          reason,
+          reason: cleanReason,
           return_items: validatedReturnItems,
           idempotency_key: idempotencyKey,
+          session_id: typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : undefined,
         });
 
-        res.json({ success: true, ...result });
+        res.json({
+          success: true,
+          ...result,
+          returnRecord: {
+            ...result.returnRecord,
+            reason: stripReturnFingerprintPrefix(result.returnRecord.reason),
+          },
+        });
       } catch (err) {
         handlePosRouteError(res, err);
       }

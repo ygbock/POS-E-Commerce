@@ -27,6 +27,8 @@ export interface LoginResult {
   user: {
     id: string;
     organizationId: string;
+    organizationSlug?: string;
+    organizationName?: string;
     email: string;
     name: string;
     role: UserRole;
@@ -458,7 +460,17 @@ export class AuthService {
 
     const result: LoginResult = {
       token,
-      user: { id: userId, organizationId, email, name, role: 'business_owner', identityType: 'business_owner', permissions },
+      user: {
+        id: userId,
+        organizationId,
+        organizationSlug: slug,
+        organizationName: businessName,
+        email,
+        name,
+        role: 'business_owner',
+        identityType: 'business_owner',
+        permissions,
+      },
       business: { id: businessId, publicId, name: businessName, slug, businessMode: input.businessMode, listingStatus: 'DRAFT' },
     };
     await this.attachSecureSession(result, {
@@ -538,11 +550,21 @@ export class AuthService {
       expiresInSeconds: ACCESS_SESSION_TTL_SECONDS,
     });
 
+    const orgMetaRes = await this.db
+      .query<{ slug: string; name: string }>(
+        'SELECT slug, name FROM organizations WHERE id = $1 LIMIT 1',
+        [user.organization_id]
+      )
+      .catch(() => ({ rows: [] as Array<{ slug: string; name: string }> }));
+    const orgMeta = orgMetaRes.rows[0];
+
     const result: LoginResult = {
       token,
       user: {
         id: user.id,
         organizationId: user.organization_id,
+        ...(orgMeta?.slug ? { organizationSlug: orgMeta.slug } : {}),
+        ...(orgMeta?.name ? { organizationName: orgMeta.name } : {}),
         email: user.email,
         name: user.name,
         role,

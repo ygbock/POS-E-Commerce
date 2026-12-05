@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { useCommerce } from '../../context/CommerceContext';
 import { Product, ProductVariant, CatalogAttribute } from '../../types';
-import { productService, SyncStatusResponse, SkuLookupResponse } from '../../services/productService';
+import { productService, ProductApiPayload, SyncStatusResponse, SkuLookupResponse } from '../../services/productService';
 
 export const ProductServiceManager: React.FC = () => {
   const {
@@ -205,16 +205,75 @@ export const ProductServiceManager: React.FC = () => {
   // Handle Save Product (Create or Update)
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingProduct?.name) return;
+    if (!editingProduct?.name?.trim()) return;
+
+    const cleanName = editingProduct.name.trim();
+    const isEditing = Boolean(editingProduct.id);
+    const toMoney = (v: unknown, fallback = 0) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? n.toFixed(2) : fallback.toFixed(2);
+    };
+
+    const apiPayload: ProductApiPayload = {
+      name: cleanName,
+      slug:
+        (editingProduct.slug || cleanName)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') || `prod-${Date.now().toString(36)}`,
+      brand: editingProduct.brand || 'Generic',
+      category: editingProduct.category || 'Electronics',
+      subcategory: editingProduct.subcategory || 'General',
+      description: editingProduct.description || '',
+      shortDescription: editingProduct.shortDescription || cleanName,
+      unit: editingProduct.unit || 'pcs',
+      productType: editingProduct.productType || 'standard',
+      status: editingProduct.status || 'active',
+      channels: {
+        pos: editingProduct.channels?.pos ?? true,
+        ecommerce: editingProduct.channels?.ecommerce ?? true,
+        wholesale: editingProduct.channels?.wholesale ?? false,
+      },
+      taxRate: Number(editingProduct.taxRate ?? 10),
+      tags: Array.isArray(editingProduct.tags) ? editingProduct.tags : [],
+      images:
+        Array.isArray(editingProduct.images) && editingProduct.images.length > 0
+          ? editingProduct.images
+          : ['https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800'],
+      featured: Boolean(editingProduct.featured),
+      ...(Array.isArray(editingProduct.variants) && editingProduct.variants.length > 0
+        ? {
+            variants: editingProduct.variants.map((v, idx) => ({
+              ...(isEditing && v.id ? { id: v.id } : {}),
+              sku: v.sku || `SKU-${Date.now().toString(36).toUpperCase()}-${idx + 1}`,
+              barcode: v.barcode || '',
+              name: v.name || 'Standard',
+              attributes: v.attributes || {},
+              costPrice: toMoney(v.costPrice, 0),
+              retailPrice: toMoney(v.retailPrice, 99),
+              wholesalePrice: toMoney(v.wholesalePrice ?? v.retailPrice, 99),
+              memberPrice: toMoney(v.memberPrice ?? v.retailPrice, 99),
+              minSellingPrice: toMoney(v.minSellingPrice ?? v.costPrice, 0),
+              lowStockThreshold: Math.max(0, Math.round(Number(v.lowStockThreshold ?? 10))),
+              ...(v.image ? { image: v.image } : {}),
+            })),
+          }
+        : !isEditing
+        ? {
+            retailPrice: '99.00',
+            costPrice: '45.00',
+          }
+        : {}),
+    };
 
     try {
       if (editingProduct.id) {
-        // Update
-        await productService.updateProduct(editingProduct.id, editingProduct);
-        updateProduct(editingProduct as Product);
+        const res = await productService.updateProduct(editingProduct.id, apiPayload);
+        if (res.data) {
+          updateProduct(res.data);
+        }
       } else {
-        // Create
-        const res = await productService.createProduct(editingProduct);
+        const res = await productService.createProduct(apiPayload);
         if (res.data) {
           addProduct(res.data);
         }

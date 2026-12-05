@@ -6,6 +6,8 @@ import { useStorefrontContext } from '../../context/StorefrontContext';
 import { storefrontApi, StorefrontProduct } from '../../services/storefrontApi';
 import { AccountPortalTab } from './CustomerAccountModal';
 
+export const DEFAULT_MAX_PRICE_FILTER = 10000;
+
 export interface StorefrontStateProps { onOpenAdmin?: () => void; onOpenPos?: () => void; }
 export function useStorefrontState() {
   const { route, navigate } = useStorefrontRoute();
@@ -27,7 +29,7 @@ export function useStorefrontState() {
 
   // Advanced Filters
   const [minPrice, setMinPrice] = useState<number>(0);
-  const [maxPrice, setMaxPrice] = useState<number>(1000);
+  const [maxPrice, setMaxPrice] = useState<number>(DEFAULT_MAX_PRICE_FILTER);
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
   const [onSaleOnly, setOnSaleOnly] = useState<boolean>(false);
   const [minRating, setMinRating] = useState<number>(0);
@@ -77,21 +79,32 @@ export function useStorefrontState() {
     reviewCount: item.reviewCount || 0,
     tags: item.tags || [],
     images: item.images || [],
-    variants: item.variants.map((v) => ({
-      id: v.id,
-      sku: v.sku || '',
-      barcode: v.barcode || '',
-      name: v.name || '',
-      attributes: Object.fromEntries(Object.entries(v.attributes || {}).map(([k, value]) => [k, String(value)])),
-      costPrice: 0,
-      retailPrice: Number(v.retailPrice ?? v.retail_price ?? 0),
-      wholesalePrice: Number(v.retailPrice ?? v.retail_price ?? 0),
-      memberPrice: Number(v.retailPrice ?? v.retail_price ?? 0),
-      minSellingPrice: Number(v.retailPrice ?? v.retail_price ?? 0),
-      stockByLocation: Object.fromEntries((v.locationBalances || []).map((b) => [b.locationId, b.available])),
-      lowStockThreshold: 0,
-      image: v.imageUrl || undefined,
-    })),
+    variants: item.variants.map((v) => {
+      const balances = Array.isArray(v.locationBalances) ? v.locationBalances : [];
+      const mappedBalances = Object.fromEntries(balances.map((b) => [b.locationId, Math.max(0, Number(b.available || 0))]));
+      const fallbackAvailable = Math.max(0, Number(v.availableStock || 0));
+      const stockByLocation =
+        Object.keys(mappedBalances).length > 0
+          ? mappedBalances
+          : fallbackAvailable > 0
+          ? { default: fallbackAvailable }
+          : {};
+      return {
+        id: v.id,
+        sku: v.sku || '',
+        barcode: v.barcode || '',
+        name: v.name || '',
+        attributes: Object.fromEntries(Object.entries(v.attributes || {}).map(([k, value]) => [k, String(value)])),
+        costPrice: 0,
+        retailPrice: Number(v.retailPrice ?? v.retail_price ?? 0),
+        wholesalePrice: Number(v.retailPrice ?? v.retail_price ?? 0),
+        memberPrice: Number(v.retailPrice ?? v.retail_price ?? 0),
+        minSellingPrice: Number(v.retailPrice ?? v.retail_price ?? 0),
+        stockByLocation,
+        lowStockThreshold: 0,
+        image: v.imageUrl || undefined,
+      };
+    }),
     featured: item.featured,
     compareAtPrice: item.compareAtPrice ?? undefined,
     salesCount: item.salesCount || 0,
@@ -108,8 +121,8 @@ export function useStorefrontState() {
       category: selectedCategory,
       brand: selectedBrand,
       search: searchQuery,
-      minPrice,
-      maxPrice,
+      minPrice: minPrice > 0 ? minPrice : undefined,
+      maxPrice: maxPrice < DEFAULT_MAX_PRICE_FILTER ? maxPrice : undefined,
       inStock: inStockOnly,
       onSale: onSaleOnly,
       sortBy,
@@ -199,7 +212,7 @@ export function useStorefrontState() {
     setSelectedBrand('All');
     setSearchQuery('');
     setMinPrice(0);
-    setMaxPrice(1000);
+    setMaxPrice(DEFAULT_MAX_PRICE_FILTER);
     setInStockOnly(false);
     setOnSaleOnly(false);
     setMinRating(0);
@@ -211,7 +224,7 @@ export function useStorefrontState() {
     selectedBrand !== 'All' ||
     searchQuery.trim() !== '' ||
     minPrice > 0 ||
-    maxPrice < 1000 ||
+    maxPrice < DEFAULT_MAX_PRICE_FILTER ||
     inStockOnly ||
     onSaleOnly ||
     minRating > 0;
@@ -256,14 +269,23 @@ export function useStorefrontState() {
       setActiveSection('catalog');
       return;
     }
+    const normalizeMatch = (v: string) =>
+      v.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
     if (route.name === 'category') {
       setActiveSection('catalog');
-      setSelectedCategory(route.slug);
+      const matchedCat = categoryOptions.find(
+        (c) => normalizeMatch(c) === normalizeMatch(route.slug)
+      );
+      setSelectedCategory(matchedCat || route.slug);
       return;
     }
     if (route.name === 'brand') {
       setActiveSection('catalog');
-      setSelectedBrand(route.slug);
+      const matchedBrand = brandOptions.find(
+        (b) => normalizeMatch(b) === normalizeMatch(route.slug)
+      );
+      setSelectedBrand(matchedBrand || route.slug);
       return;
     }
     if (route.name === 'search') {
@@ -319,7 +341,7 @@ export function useStorefrontState() {
       setActiveSection('home');
       return;
     }
-  }, [route, catalogProducts, tenant?.slug]);
+  }, [route, catalogProducts, tenant?.slug, categoryOptions, brandOptions]);
 
 
 

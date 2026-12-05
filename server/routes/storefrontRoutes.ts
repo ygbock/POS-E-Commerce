@@ -180,14 +180,14 @@ export function createStorefrontRouter(db: DatabaseClient, orderService?: OrderS
       if (category && category !== 'All') {
         params.push(category);
         conditions.push(
-          `(c.slug = $${params.length} OR c.id = $${params.length} OR p.category_id = $${params.length})`
+          `(LOWER(c.slug) = LOWER($${params.length}) OR c.id = $${params.length} OR p.category_id = $${params.length} OR LOWER(c.name) = LOWER($${params.length}))`
         );
       }
 
       if (brand && brand !== 'All') {
         params.push(brand);
         conditions.push(
-          `(b.slug = $${params.length} OR b.id = $${params.length} OR p.brand_id = $${params.length})`
+          `(LOWER(b.slug) = LOWER($${params.length}) OR b.id = $${params.length} OR p.brand_id = $${params.length} OR LOWER(b.name) = LOWER($${params.length}))`
         );
       }
 
@@ -273,10 +273,21 @@ export function createStorefrontRouter(db: DatabaseClient, orderService?: OrderS
               'compareAtPrice', p.compare_at_price::text,
               'imageUrl', pv.image_url,
               'availableStock', COALESCE((
-                SELECT SUM(ib.on_hand - ib.reserved - ib.damaged - ib.expired)
+                SELECT SUM(GREATEST(0, ib.on_hand - ib.reserved - ib.damaged - ib.expired))
                 FROM inventory_balances ib
                 WHERE ib.variant_id = pv.id AND ib.organization_id = p.organization_id
-              ), 0)
+              ), 0),
+              'locationBalances', COALESCE((
+                SELECT json_agg(json_build_object(
+                  'locationId', loc.id,
+                  'locationCode', loc.code,
+                  'locationName', loc.name,
+                  'available', GREATEST(0, ib.on_hand - ib.reserved - ib.damaged - ib.expired)
+                ))
+                FROM inventory_balances ib
+                JOIN locations loc ON ib.location_id = loc.id
+                WHERE ib.variant_id = pv.id AND ib.organization_id = p.organization_id AND loc.is_active = true
+              ), '[]'::json)
             ) ORDER BY pv.retail_price ASC)
             FROM product_variants pv
             WHERE pv.product_id = p.id AND pv.organization_id = p.organization_id

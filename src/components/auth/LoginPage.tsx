@@ -172,14 +172,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, mode = 'c
       }
 
       if (user.role === 'business_owner') {
-        const merchantResponse = await fetch('/api/merchant/me', {
-          headers: authClient.getAuthHeaders(),
-        });
-        const merchantPayload = await merchantResponse.json().catch(() => null);
-        const assignedBusinesses = Array.isArray(merchantPayload?.data?.businesses)
-          ? merchantPayload.data.businesses
-          : [];
-
         const redirectUrl = redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//')
           ? new URL(redirectParam, window.location.origin)
           : null;
@@ -187,23 +179,33 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, mode = 'c
           redirectUrl?.searchParams.get('workspace') ||
           ({ '/inventory': 'inventory', '/stock': 'inventory', '/catalog': 'catalog', '/products': 'catalog', '/orders': 'orders', '/pos': 'pos', '/dashboard': 'dashboard' } as Record<string, string>)[redirectUrl?.pathname || ''] ||
           null;
-        const requestedBusinessId = redirectUrl?.searchParams.get('businessId');
-        const assignedBusiness =
-          (requestedBusinessId && assignedBusinesses.find((business: any) => business.id === requestedBusinessId)) ||
-          assignedBusinesses.find((business: any) => business.business_mode === 'DISCOVERY_AND_STORE') ||
-          assignedBusinesses[0];
 
-        if (requestedWorkspace && assignedBusiness?.id) {
-          const params = new URLSearchParams({
-            workspace: requestedWorkspace,
-            businessId: assignedBusiness.id,
+        if (requestedWorkspace) {
+          const merchantResponse = await fetch('/api/merchant/me', {
+            headers: authClient.getAuthHeaders(),
           });
-          window.location.assign('/?' + params.toString());
-        } else if (assignedBusiness?.id) {
-          window.location.assign('/business/' + encodeURIComponent(assignedBusiness.id));
-        } else {
-          window.location.assign('/business');
+          const merchantPayload = await merchantResponse.json().catch(() => null);
+          const assignedBusinesses = Array.isArray(merchantPayload?.data?.businesses)
+            ? merchantPayload.data.businesses
+            : [];
+          const requestedBusinessId = redirectUrl?.searchParams.get('businessId');
+          const assignedBusiness =
+            (requestedBusinessId && assignedBusinesses.find((business: any) => business.id === requestedBusinessId)) ||
+            assignedBusinesses.find((business: any) => business.business_mode === 'DISCOVERY_AND_STORE') ||
+            assignedBusinesses[0];
+
+          if (assignedBusiness?.id) {
+            const params = new URLSearchParams({
+              workspace: requestedWorkspace,
+              businessId: assignedBusiness.id,
+            });
+            window.location.assign('/?' + params.toString());
+            onAuthenticated(user);
+            return;
+          }
         }
+
+        window.location.assign('/business');
         onAuthenticated(user);
         return;
       }
@@ -439,6 +441,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, mode = 'c
                   ? 'Forgot Password'
                   : isRegistering
                   ? 'Register Customer Account'
+                  : activeMode === 'business'
+                  ? 'Business owner sign in'
                   : 'Sign in'}
               </h2>
               <p className="mt-1 text-sm text-slate-500">
@@ -448,6 +452,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, mode = 'c
                   ? 'Enter your email address to receive secure instructions to reset your password.'
                   : isRegistering
                   ? 'Sign up and get custom perks with security-verified server-side checks.'
+                  : activeMode === 'business'
+                  ? 'Sign in to access your Merchant Operating Workspace.'
                   : 'Use your authorized account to continue.'}
               </p>
             </div>

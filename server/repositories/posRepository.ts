@@ -19,6 +19,30 @@ export interface PosSessionRecord {
   updated_at?: string;
 }
 
+export interface PosSessionReconciliationRecord {
+  primaryCount: number;
+  secondCount: number;
+  isDoubleChecked: boolean;
+  verifierName?: string;
+  variance: number;
+  varianceReason?: string;
+  notes?: string;
+  denominations?: {
+    hundreds: number;
+    fifties: number;
+    twenties: number;
+    tens: number;
+    fives: number;
+    twos?: number;
+    ones: number;
+    coins: number;
+  };
+  supervisorApproved: boolean;
+  supervisorName?: string;
+  ledgerEntryId?: string;
+  reconciledAt: string;
+}
+
 export interface PosCashMovementRecord {
   id: string;
   session_id: string;
@@ -281,10 +305,85 @@ export class PosRepository {
   async listCashMovements(sessionId: string, client?: DatabaseClient): Promise<PosCashMovementRecord[]> {
     const db = this.getClient(client);
     const res = await db.query<any>(
-      `SELECT * FROM pos_cash_movements WHERE session_id = $1 ORDER BY created_at ASC`,
+      `SELECT * FROM pos_cash_movements WHERE session_id = $1 ORDER BY created_at ASC, id ASC`,
       [sessionId]
     );
     return res.rows.map(mapCashMovementRow);
+  }
+
+  async listCashMovementsForSessions(
+    sessionIds: string[],
+    orgId: string,
+    client?: DatabaseClient
+  ): Promise<Map<string, PosCashMovementRecord[]>> {
+    const map = new Map<string, PosCashMovementRecord[]>();
+    if (!orgId || sessionIds.length === 0) return map;
+    const db = this.getClient(client);
+    const res = await db.query<any>(
+      `SELECT m.*
+         FROM pos_cash_movements m
+         JOIN pos_sessions s ON s.id = m.session_id
+        WHERE m.session_id = ANY($1::text[])
+          AND s.organization_id = $2
+        ORDER BY m.created_at ASC, m.id ASC`,
+      [sessionIds, orgId]
+    );
+    for (const row of res.rows) {
+      const mapped = mapCashMovementRow(row);
+      const list = map.get(mapped.session_id) || [];
+      list.push(mapped);
+      map.set(mapped.session_id, list);
+    }
+    return map;
+  }
+
+  async getSessionReconciliationMap(
+    sessionIds: string[],
+    orgId: string,
+    client?: DatabaseClient
+  ): Promise<Map<string, PosSessionReconciliationRecord>> {
+    const map = new Map<string, PosSessionReconciliationRecord>();
+    if (!orgId || sessionIds.length === 0) return map;
+    const db = this.getClient(client);
+    const res = await db.query<any>(
+      `SELECT entity_id, actor_name, metadata, timestamp
+         FROM audit_events
+        WHERE organization_id = $1
+          AND entity_type = 'pos_sessions'
+          AND action = 'pos.session_close'
+          AND entity_id = ANY($2::text[])
+        ORDER BY timestamp DESC`,
+      [orgId, sessionIds]
+    );
+    for (const row of res.rows) {
+      if (map.has(row.entity_id)) continue;
+      let meta = row.metadata;
+      if (typeof meta === 'string') {
+        try {
+          meta = JSON.parse(meta);
+        } catch {
+          meta = {};
+        }
+      }
+      const recon = meta?.reconciliation;
+      if (recon && typeof recon === 'object') {
+        map.set(row.entity_id, {
+          primaryCount: Number(recon.primaryCount ?? meta.counted_cash ?? 0),
+          secondCount: Number(recon.secondCount ?? recon.primaryCount ?? meta.counted_cash ?? 0),
+          isDoubleChecked: Boolean(recon.isDoubleChecked ?? true),
+          verifierName: recon.verifierName || row.actor_name || undefined,
+          variance: Number(recon.variance ?? meta.variance ?? 0),
+          varianceReason: recon.varianceReason || 'Balanced',
+          notes: recon.notes || undefined,
+          denominations: recon.denominations || undefined,
+          supervisorApproved: Boolean(recon.supervisorApproved ?? true),
+          supervisorName: recon.supervisorName || row.actor_name || undefined,
+          ledgerEntryId: recon.ledgerEntryId || `ledg-shf-${row.entity_id}`,
+          reconciledAt: recon.reconciledAt || (row.timestamp ? new Date(row.timestamp).toISOString() : new Date().toISOString()),
+        });
+      }
+    }
+    return map;
   }
 
   async createReturn(
@@ -340,6 +439,66 @@ export class PosRepository {
     return res.rows.map(mapReturnRow);
   }
 
+  async listReturnsByOrg(
+    orgId: string,
+    options: { query?: string; limit?: number } = {},
+    client?: DatabaseClient
+  ): Promise<
+    Array<
+      PosReturnRecord & {
+        order_number: string;
+        order_total: string;
+        payment_status: string;
+        customer_name?: string | null;
+        items_count: number;
+      }
+    >
+  > {
+    if (!orgId || typeof orgId !== 'string' || orgId.trim() === '') {
+      throw new Error('TENANT_REQUIRED: orgId is required to list returns.');
+    }
+    const db = this.getClient(client);
+    const limit = Math.min(Math.max(Number(options.limit) || 25, 1), 50);
+    const params: any[] = [orgId];
+    const conditions = ['pr.organization_id = $1', 'o.organization_id = $1'];
+
+    if (options.query && options.query.trim()) {
+      const search = `%${options.query.trim().replace(/^#+/, '')}%`;
+      params.push(search);
+      const idx = params.length;
+      conditions.push(`(o.order_number ILIKE $${idx} OR pr.id ILIKE $${idx} OR pr.performed_by ILIKE $${idx})`);
+    }
+
+    params.push(limit);
+    const limitIdx = params.length;
+
+    const res = await db.query<any>(
+      `SELECT pr.*,
+              o.order_number,
+              o.total_amount AS order_total,
+              o.payment_status,
+              c.name AS customer_name,
+              COALESCE((SELECT COUNT(*)::int FROM pos_return_items pri WHERE pri.return_id = pr.id), 0) AS items_count
+         FROM pos_returns pr
+         JOIN orders o ON o.id = pr.order_id AND o.organization_id = pr.organization_id
+         LEFT JOIN customers c ON c.id = o.customer_id AND c.organization_id = o.organization_id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY pr.created_at DESC
+        LIMIT $${limitIdx}`,
+      params
+    );
+
+    return res.rows.map((row: any) => ({
+      ...mapReturnRow(row),
+      reason: stripReturnFingerprintPrefix(row.reason),
+      order_number: row.order_number,
+      order_total: parseExactMoney(row.order_total || '0'),
+      payment_status: row.payment_status,
+      customer_name: row.customer_name || null,
+      items_count: Number(row.items_count || 0),
+    }));
+  }
+
   async getReturnItems(returnId: string, client?: DatabaseClient): Promise<PosReturnItemRecord[]> {
     const db = this.getClient(client);
     const res = await db.query<any>(
@@ -349,3 +508,9 @@ export class PosRepository {
     return res.rows.map(mapReturnItemRow);
   }
 }
+
+export function stripReturnFingerprintPrefix(reason?: string | null): string {
+  if (!reason) return '';
+  return reason.replace(/^\[idempotency_fingerprint:[a-f0-9]{64}\]/, '').trim();
+}
+

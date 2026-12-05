@@ -1,11 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { useCommerce } from '../../context/CommerceContext';
 import { modalManager } from '../../services/modalManager';
 import { Order } from '../../types';
-import { ReceiptTemplateConfig, DEFAULT_RECEIPT_CONFIG, ReceiptTemplateType, QrCodeTargetType } from '../../types/receipt';
+import {
+  ReceiptTemplateConfig,
+  DEFAULT_RECEIPT_CONFIG,
+  ReceiptTemplateType,
+  QrCodeTargetType,
+} from '../../types/receipt';
 import { ReceiptTemplateEngine } from './ReceiptTemplateEngine';
 import { QrVerificationModal } from './QrVerificationModal';
-import { Printer, Check, X, QrCode, Settings, Code2, Eye, Sparkles, Sliders, ChevronDown, ChevronUp, Copy, CheckCircle2, Clock } from 'lucide-react';
+import {
+  Printer,
+  Check,
+  X,
+  QrCode,
+  Code2,
+  Sliders,
+  Clock,
+  Receipt,
+  Smartphone,
+  Gift,
+  ChefHat,
+  FileText,
+  RotateCcw,
+} from 'lucide-react';
 
 interface ReceiptModalProps {
   order: Order | null;
@@ -18,6 +36,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ order, onClose }) =>
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrModalUrl, setQrModalUrl] = useState('');
   const [qrModalLabel, setQrModalLabel] = useState('');
+
   // Coordinate registration with modalManager for stacked modal handling & POS hotkey suppression
   useEffect(() => {
     if (order) {
@@ -46,78 +65,115 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ order, onClose }) =>
     setQrModalOpen(true);
   };
 
-  const templates: { type: ReceiptTemplateType; label: string; desc: string; icon: string }[] = [
-    { type: 'standard80mm', label: '80mm Standard', desc: 'Default Retail Thermal', icon: '🧾' },
-    { type: 'compact58mm', label: '58mm Mobile', desc: 'Bluetooth / Pocket Thermal', icon: '📱' },
-    { type: 'gift', label: 'Gift Receipt', desc: 'No Prices + Gift QR', icon: '🎁' },
-    { type: 'kitchen', label: 'Kitchen Ticket', desc: 'Order Station Prep', icon: '👨‍🍳' },
-    { type: 'invoice', label: 'A4 Tax Invoice', desc: 'Formal VAT / Commercial', icon: '📄' },
+  const templates: {
+    type: ReceiptTemplateType;
+    label: string;
+    shortLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { type: 'standard80mm', label: '80mm Standard', shortLabel: '80mm Std', icon: Receipt },
+    { type: 'compact58mm', label: '58mm Mobile', shortLabel: '58mm', icon: Smartphone },
+    { type: 'gift', label: 'Gift Receipt', shortLabel: 'Gift', icon: Gift },
+    { type: 'kitchen', label: 'Kitchen Ticket', shortLabel: 'Kitchen', icon: ChefHat },
+    { type: 'invoice', label: 'A4 Tax Invoice', shortLabel: 'A4 Invoice', icon: FileText },
   ];
+
+  const useWideDialog = showConfigDrawer || config.templateType === 'invoice';
 
   return (
     <>
-      <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 overflow-y-auto print:p-0 print:bg-white print:static">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 my-auto flex flex-col max-h-[92vh] print:max-w-none print:shadow-none print:border-none print:rounded-none print:max-h-none">
+      <div
+        className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6 overflow-hidden print:p-0 print:bg-white print:static"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pos-receipt-modal-title"
+      >
+        <div
+          className={`bg-white dark:bg-slate-900 border-0 sm:border sm:border-slate-200 dark:sm:border-slate-800 rounded-none sm:rounded-3xl w-full shadow-2xl overflow-hidden flex flex-col h-[100dvh] sm:h-auto sm:max-h-[92dvh] transition-all print:max-w-none print:h-auto print:shadow-none print:border-none print:rounded-none print:max-h-none ${
+            useWideDialog ? 'sm:max-w-3xl lg:max-w-4xl' : 'sm:max-w-2xl'
+          }`}
+        >
           {/* Top Control Bar (Hidden on Print) */}
-          <div className="px-4 sm:px-5 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2.5 shrink-0 print:hidden">
-            <div className="flex items-center space-x-2.5 min-w-0">
-              {order.isPendingSync ? (
-                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/30 text-amber-400 flex items-center justify-center animate-pulse shrink-0">
-                  <Clock className="w-4 h-4" />
+          <div className="px-3.5 sm:px-5 py-3 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0 print:hidden">
+            <div className="flex items-center justify-between gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {order.isPendingSync ? (
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                    <Clock className="w-4 h-4" />
+                  </div>
+                ) : (
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                    <Check className="w-4 h-4" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <h3 id="pos-receipt-modal-title" className="font-bold text-sm sm:text-base tracking-tight truncate">
+                    {order.isPendingSync ? 'Offline - Sale Queued' : 'Receipt Generator & Printer'}
+                  </h3>
+                  <p className="text-[11px] sm:text-xs text-slate-400 truncate ui-number">
+                    {order.isPendingSync
+                      ? 'Queued locally until connection returns'
+                      : `Transaction #${order.orderNumber}`}
+                  </p>
                 </div>
-              ) : (
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
-                  <Check className="w-4 h-4" />
-                </div>
-              )}
-              <div className="min-w-0">
-                <h3 id="pos-receipt-modal-title" className="font-black text-sm tracking-tight truncate">
-                  {order.isPendingSync ? 'Offline - Sale Queued' : 'Receipt Generator & Thermal Printer'}
-                </h3>
-                <p className="text-[11px] text-slate-400 truncate">
-                  {order.isPendingSync ? 'Transaction queued — awaiting server synchronization.' : `Transaction #${order.orderNumber}`}
-                </p>
               </div>
+
+              {/* Mobile Close Button (Top-right inside header row) */}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close receipt modal"
+                className="sm:hidden w-11 h-11 flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
-            <div className="flex items-center flex-wrap gap-1.5 sm:space-x-2 sm:gap-0">
+            {/* Header Utility Actions */}
+            <div className="flex items-center gap-2 shrink-0 overflow-x-auto no-scrollbar">
               <button
+                type="button"
                 onClick={() => setConfig({ ...config, showEscPosPreview: !config.showEscPosPreview })}
-                className={`px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                aria-pressed={config.showEscPosPreview}
+                className={`min-h-[40px] sm:min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                   config.showEscPosPreview
                     ? 'bg-emerald-600 text-white border-emerald-500'
                     : 'bg-slate-800 text-slate-300 hover:text-white border-slate-700'
                 }`}
                 title="Toggle raw ESC/POS command stream preview"
               >
-                <Code2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">ESC/POS Raw</span>
+                <Code2 className="w-3.5 h-3.5 shrink-0" />
+                <span>ESC/POS Raw</span>
               </button>
 
               <button
+                type="button"
                 onClick={() => setShowConfigDrawer(!showConfigDrawer)}
-                className={`px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                aria-expanded={showConfigDrawer}
+                className={`min-h-[40px] sm:min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                   showConfigDrawer
                     ? 'bg-blue-600 text-white border-blue-500'
                     : 'bg-slate-800 text-slate-300 hover:text-white border-slate-700'
                 }`}
               >
-                <Sliders className="w-3.5 h-3.5" />
-                <span>Customizer</span>
+                <Sliders className="w-3.5 h-3.5 shrink-0" />
+                <span>Customize</span>
               </button>
 
               <button
+                type="button"
                 onClick={handlePrint}
-                className="px-3 py-2 min-h-[38px] bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-blue-600/20"
+                className="hidden sm:inline-flex min-h-[38px] px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-3.5 h-3.5 shrink-0" />
                 <span>Print</span>
               </button>
 
               <button
+                type="button"
                 onClick={onClose}
                 aria-label="Close receipt modal"
-                className="w-9 h-9 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                className="hidden sm:flex w-10 h-10 items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -125,177 +181,244 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ order, onClose }) =>
           </div>
 
           {/* Template Switcher Tabs (Hidden on Print) */}
-          <div className="bg-slate-100 dark:bg-slate-950 p-2 border-b border-slate-200 dark:border-slate-800 shrink-0 print:hidden overflow-x-auto custom-scrollbar">
-            <div className="flex space-x-1.5 min-w-max">
-              {templates.map((tmpl) => (
-                <button
-                  key={tmpl.type}
-                  onClick={() =>
-                    setConfig({
-                      ...config,
-                      templateType: tmpl.type,
-                      paperWidthMm: tmpl.type === 'compact58mm' ? 58 : tmpl.type === 'invoice' ? 210 : 80,
-                    })
-                  }
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                    config.templateType === tmpl.type
-                      ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs border border-slate-200 dark:border-slate-700'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-white/50 dark:hover:bg-slate-900'
-                  }`}
-                >
-                  <span>{tmpl.icon}</span>
-                  <span>{tmpl.label}</span>
-                </button>
-              ))}
+          <div className="bg-slate-100 dark:bg-slate-950 px-3 sm:px-4 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0 print:hidden overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-1.5 min-w-max">
+              {templates.map((tmpl) => {
+                const Icon = tmpl.icon;
+                const active = config.templateType === tmpl.type;
+                return (
+                  <button
+                    key={tmpl.type}
+                    type="button"
+                    onClick={() =>
+                      setConfig({
+                        ...config,
+                        templateType: tmpl.type,
+                        paperWidthMm: tmpl.type === 'compact58mm' ? 58 : tmpl.type === 'invoice' ? 210 : 80,
+                      })
+                    }
+                    className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs border border-slate-200 dark:border-slate-700'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-900 border border-transparent'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">{tmpl.label}</span>
+                    <span className="sm:hidden">{tmpl.shortLabel}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Interactive Customizer Drawer */}
-          {showConfigDrawer && (
-            <div className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 p-4 shrink-0 text-xs space-y-3 print:hidden max-h-60 overflow-y-auto">
-              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
-                <span className="font-extrabold text-slate-800 dark:text-white uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                  <Sliders className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Receipt Template & QR Code Customizer</span>
-                </span>
-                <button
-                  onClick={() => setConfig(DEFAULT_RECEIPT_CONFIG)}
-                  className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-bold"
-                >
-                  Reset Defaults
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* Store Header & Tax */}
-                <div className="space-y-2">
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 text-[11px]">Store Name</label>
-                  <input
-                    type="text"
-                    value={config.storeName}
-                    onChange={(e) => setConfig({ ...config, storeName: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-xs text-slate-900 dark:text-white"
-                  />
-
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 text-[11px]">Tax ID / VAT #</label>
-                  <input
-                    type="text"
-                    value={config.taxRegistrationNumber}
-                    onChange={(e) => setConfig({ ...config, taxRegistrationNumber: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-xs text-slate-900 dark:text-white"
-                  />
+          {/* Responsive Body: Single vertical scroll on mobile (< md), Side-by-side split on tablet/desktop (md+) */}
+          <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden print:overflow-visible">
+            {/* Interactive Customizer Panel */}
+            {showConfigDrawer && (
+              <div className="w-full md:w-[300px] lg:w-[340px] shrink-0 bg-slate-50 dark:bg-slate-800/80 border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 p-4 space-y-4 md:overflow-y-auto custom-scrollbar print:hidden">
+                <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2.5">
+                  <span className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
+                    <Sliders className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>Template & QR Settings</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setConfig(DEFAULT_RECEIPT_CONFIG)}
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
+                  </button>
                 </div>
 
-                {/* QR Target Action */}
-                <div className="space-y-2">
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 text-[11px]">QR Code Target Action</label>
-                  <select
-                    value={config.qrTargetType}
-                    onChange={(e) => setConfig({ ...config, qrTargetType: e.target.value as QrCodeTargetType })}
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-xs text-slate-900 dark:text-white font-medium"
-                  >
-                    <option value="e-receipt">Digital E-Receipt & Warranty</option>
-                    <option value="returns-portal">Self-Service Returns Portal</option>
-                    <option value="feedback-survey">Customer Feedback & Survey</option>
-                    <option value="tax-verification">Official Fiscal Tax Verification</option>
-                    <option value="custom-url">Custom Web Link</option>
-                  </select>
+                {/* Store Header & Tax */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-3">
+                  <div>
+                    <label
+                      htmlFor="receipt-store-name"
+                      className="block font-semibold text-slate-700 dark:text-slate-300 text-xs mb-1"
+                    >
+                      Store Name
+                    </label>
+                    <input
+                      id="receipt-store-name"
+                      type="text"
+                      value={config.storeName}
+                      onChange={(e) => setConfig({ ...config, storeName: e.target.value })}
+                      className="w-full min-h-[44px] sm:min-h-[38px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm sm:text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="receipt-tax-id"
+                      className="block font-semibold text-slate-700 dark:text-slate-300 text-xs mb-1"
+                    >
+                      Tax ID / VAT #
+                    </label>
+                    <input
+                      id="receipt-tax-id"
+                      type="text"
+                      value={config.taxRegistrationNumber}
+                      onChange={(e) => setConfig({ ...config, taxRegistrationNumber: e.target.value })}
+                      className="w-full min-h-[44px] sm:min-h-[38px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm sm:text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* QR Target Action & Size */}
+                <div className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor="receipt-qr-target"
+                      className="block font-semibold text-slate-700 dark:text-slate-300 text-xs mb-1"
+                    >
+                      QR Code Target Action
+                    </label>
+                    <select
+                      id="receipt-qr-target"
+                      value={config.qrTargetType}
+                      onChange={(e) => setConfig({ ...config, qrTargetType: e.target.value as QrCodeTargetType })}
+                      className="w-full min-h-[44px] sm:min-h-[38px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm sm:text-xs text-slate-900 dark:text-white font-medium"
+                    >
+                      <option value="e-receipt">Digital E-Receipt & Warranty</option>
+                      <option value="returns-portal">Self-Service Returns Portal</option>
+                      <option value="feedback-survey">Customer Feedback & Survey</option>
+                      <option value="tax-verification">Official Fiscal Tax Verification</option>
+                      <option value="custom-url">Custom Web Link</option>
+                    </select>
+                  </div>
 
                   {config.qrTargetType === 'custom-url' && (
-                    <input
-                      type="text"
-                      placeholder="https://yourstore.com/target"
-                      value={config.customQrUrl || ''}
-                      onChange={(e) => setConfig({ ...config, customQrUrl: e.target.value })}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-xs text-slate-900 dark:text-white"
-                    />
+                    <div>
+                      <label
+                        htmlFor="receipt-custom-qr-url"
+                        className="block font-semibold text-slate-700 dark:text-slate-300 text-xs mb-1"
+                      >
+                        Custom QR Destination URL
+                      </label>
+                      <input
+                        id="receipt-custom-qr-url"
+                        type="url"
+                        placeholder="https://yourstore.com/target"
+                        value={config.customQrUrl || ''}
+                        onChange={(e) => setConfig({ ...config, customQrUrl: e.target.value })}
+                        className="w-full min-h-[44px] sm:min-h-[38px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm sm:text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
                   )}
 
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 text-[11px]">QR Code Module Size (px)</label>
-                  <input
-                    type="range"
-                    min="80"
-                    max="180"
-                    value={config.qrCodeSize}
-                    onChange={(e) => setConfig({ ...config, qrCodeSize: Number(e.target.value) })}
-                    className="w-full"
-                  />
+                  <div>
+                    <div className="flex items-center justify-between text-xs mb-1.5">
+                      <label
+                        htmlFor="receipt-qr-size"
+                        className="font-semibold text-slate-700 dark:text-slate-300"
+                      >
+                        QR Code Size
+                      </label>
+                      <span className="font-mono text-slate-600 dark:text-slate-400 ui-number">
+                        {config.qrCodeSize}px
+                      </span>
+                    </div>
+                    <input
+                      id="receipt-qr-size"
+                      type="range"
+                      min="80"
+                      max="180"
+                      value={config.qrCodeSize}
+                      onChange={(e) => setConfig({ ...config, qrCodeSize: Number(e.target.value) })}
+                      className="w-full accent-blue-600 h-2 cursor-pointer"
+                    />
+                  </div>
                 </div>
 
-                {/* Show/Hide Toggles */}
-                <div className="space-y-1.5 pt-1">
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 text-[11px] mb-1">Display Options</label>
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                    <label className="flex items-center space-x-1.5 cursor-pointer">
+                {/* Display Toggles */}
+                <div className="space-y-2">
+                  <span className="block font-semibold text-slate-700 dark:text-slate-300 text-xs">
+                    Display Options
+                  </span>
+                  <div className="grid grid-cols-2 md:grid-cols-1 gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                    <label className="min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.showItemSkus}
                         onChange={(e) => setConfig({ ...config, showItemSkus: e.target.checked })}
+                        className="w-4 h-4 accent-blue-600 rounded shrink-0"
                       />
-                      <span>Item SKUs</span>
+                      <span className="truncate">Item SKUs</span>
                     </label>
-                    <label className="flex items-center space-x-1.5 cursor-pointer">
+                    <label className="min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.showCashierName}
                         onChange={(e) => setConfig({ ...config, showCashierName: e.target.checked })}
+                        className="w-4 h-4 accent-blue-600 rounded shrink-0"
                       />
-                      <span>Cashier Name</span>
+                      <span className="truncate">Cashier Name</span>
                     </label>
-                    <label className="flex items-center space-x-1.5 cursor-pointer">
+                    <label className="min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.showCustomerDetails}
                         onChange={(e) => setConfig({ ...config, showCustomerDetails: e.target.checked })}
+                        className="w-4 h-4 accent-blue-600 rounded shrink-0"
                       />
-                      <span>Customer Details</span>
+                      <span className="truncate">Customer Info</span>
                     </label>
-                    <label className="flex items-center space-x-1.5 cursor-pointer">
+                    <label className="min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.showLoyaltyPoints}
                         onChange={(e) => setConfig({ ...config, showLoyaltyPoints: e.target.checked })}
+                        className="w-4 h-4 accent-blue-600 rounded shrink-0"
                       />
-                      <span>Loyalty Points</span>
+                      <span className="truncate">Loyalty Points</span>
                     </label>
                   </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Receipt Preview Canvas Body */}
-          <div className="p-4 md:p-6 bg-slate-100 dark:bg-slate-950/60 overflow-y-auto flex-1 print:p-0 print:bg-white">
-            <ReceiptTemplateEngine
-              order={order}
-              config={config}
-              onOpenQrVerificationModal={handleOpenQrModal}
-            />
+            {/* Receipt Preview Canvas Body */}
+            <div className="flex-1 min-w-0 p-3.5 sm:p-5 md:p-6 bg-slate-100 dark:bg-slate-950/60 md:overflow-y-auto custom-scrollbar print:p-0 print:bg-white">
+              <ReceiptTemplateEngine
+                order={order}
+                config={config}
+                onOpenQrVerificationModal={handleOpenQrModal}
+              />
+            </div>
           </div>
 
-          {/* Footer Actions (Hidden on Print) */}
-          <div className="px-4 sm:px-5 py-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0 print:hidden">
+          {/* Footer Actions — Compact thumb bar on mobile, spacious bar on tablet/desktop (Hidden on Print) */}
+          <div className="px-3.5 sm:px-5 py-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 print:hidden">
             <button
+              type="button"
               onClick={() => handleOpenQrModal('', '')}
-              className="px-3 py-2 min-h-[42px] bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[44px] sm:min-h-[42px] px-3 sm:px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <QrCode className="w-3.5 h-3.5 text-blue-600" />
-              <span>Test QR Code Resolver</span>
+              <QrCode className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="hidden sm:inline">Test QR Code Resolver</span>
+              <span className="sm:hidden">Test QR</span>
             </button>
 
-            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
               <button
+                type="button"
                 onClick={onClose}
-                className="px-4 py-2 min-h-[42px] bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-[42px] px-3.5 sm:px-4 py-2 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white border border-slate-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                Done / Next Sale
+                <span className="hidden sm:inline">Done / Next Sale</span>
+                <span className="sm:hidden">Done</span>
               </button>
               <button
+                type="button"
                 onClick={handlePrint}
-                className="px-4 py-2 min-h-[42px] bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-blue-600/20"
+                className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[42px] px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-blue-600/20 whitespace-nowrap"
               >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print Thermal Receipt</span>
+                <Printer className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Print Thermal Receipt</span>
+                <span className="sm:hidden">Print Receipt</span>
               </button>
             </div>
           </div>

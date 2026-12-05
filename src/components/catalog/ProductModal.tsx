@@ -51,6 +51,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     brands,
     unitsOfMeasurement,
     locations,
+    hasServerLocations,
     addProduct,
     updateProduct,
     generateSku,
@@ -188,6 +189,25 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       ]);
     }
   }, [productToEdit, isOpen]);
+
+  // Keep new-product location stock keys synchronized if server locations finish loading while open
+  useEffect(() => {
+    if (!isOpen || productToEdit || locations.length === 0) return;
+    const validIds = new Set(locations.map((l) => l.id));
+    setVariants((prev) =>
+      prev.map((v) => {
+        const currentKeys = Object.keys(v.stockByLocation || {});
+        const hasAnyValidKey = currentKeys.some((k) => validIds.has(k));
+        if (hasAnyValidKey) return v;
+        const seededStock: { [k in BranchLocationId]?: number } = {};
+        const fallbackQty = Number(Object.values(v.stockByLocation || {})[0] ?? 15) || 15;
+        locations.forEach((loc, idx) => {
+          seededStock[loc.id] = idx === 0 ? fallbackQty : loc.id.includes('wh') ? 30 : 10;
+        });
+        return { ...v, stockByLocation: seededStock };
+      })
+    );
+  }, [isOpen, productToEdit, locations]);
 
   // Update subcategories when category changes
   useEffect(() => {
@@ -336,91 +356,179 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     }
 
     const tags = tagsInput.split(',').map((t) => t.trim()).filter(Boolean);
-    const isBundle = productType === 'bundle';
-    const isComposite = productType === 'composite';
+    const resolvedSlug = slug.trim() || name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `prod-${Date.now().toString(36)}`;
+    const resolvedImages = imageUrls.length > 0 ? imageUrls : ['https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800'];
+    const isEditing = Boolean(productToEdit);
 
-    const productPayload: Product = {
-      id: productToEdit ? productToEdit.id : `prod-${Date.now().toString(36)}`,
+    const toMoney = (value: unknown, fallback = 0): string => {
+      const n = Number(value);
+      return Number.isFinite(n) && n >= 0 ? n.toFixed(2) : fallback.toFixed(2);
+    };
+
+    const validLocationIds = new Set(locations.map((l) => l.id));
+    const fallbackLocationId = locations[0]?.id;
+
+    // Persist through the authenticated server catalog API using only strict DTO-allowlisted fields.
+    const apiPayload: ProductApiPayload = {
       name: name.trim(),
-      slug: slug.trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      brand,
-      category,
-      subcategory,
-      unit,
-      status,
+      slug: resolvedSlug,
+      brand: brand.trim() || 'Generic',
+      category: category.trim() || 'Electronics',
+      subcategory: subcategory.trim() || 'General',
+      description,
+      shortDescription: shortDescription.trim() || name.trim(),
+      unit: unit || 'pcs',
       productType,
+      status,
       channels: {
         pos: channelPos,
         ecommerce: channelEcommerce,
         wholesale: channelWholesale,
       },
-      isBundle,
-      bundleItems: isBundle ? bundleItems : undefined,
-      isComposite,
-      bomItems: isComposite ? bomItems : undefined,
-      assemblyLaborCost: isComposite ? Number(assemblyLaborCost) : undefined,
-      isTrackSerial,
-      isTrackBatch,
-      taxRate: Number(taxRate),
-      rating: productToEdit?.rating || 5.0,
-      reviewCount: productToEdit?.reviewCount || 0,
-      salesCount: productToEdit?.salesCount || 0,
-      featured,
-      shortDescription,
-      description,
+      taxRate: Number.isFinite(Number(taxRate)) ? Number(taxRate) : 10,
       tags,
-      images: imageUrls.length > 0 ? imageUrls : ['https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800'],
-      specifications,
-      variants,
-      createdAt: productToEdit?.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    // Persist through the authenticated server catalog API. Prices are sent as
-    // exact decimal strings at the API boundary; the server owns tenant assignment.
-    const apiPayload: ProductApiPayload = {
-      ...productPayload,
-      variants: productPayload.variants.map((variant) => ({
-        ...variant,
-        costPrice: Number(variant.costPrice).toFixed(2),
-        retailPrice: Number(variant.retailPrice).toFixed(2),
-        wholesalePrice: Number(variant.wholesalePrice).toFixed(2),
-        memberPrice: Number(variant.memberPrice).toFixed(2),
-        minSellingPrice: Number(variant.minSellingPrice).toFixed(2),
+      images: resolvedImages,
+      featured,
+      variants: variants.map((variant) => ({
+        ...(isEditing && variant.id ? { id: variant.id } : {}),
+        sku: variant.sku.trim(),
+        barcode: (variant.barcode || '').trim(),
+        ...(variant.qrCode ? { qrCode: variant.qrCode } : {}),
+        name: (variant.name || 'Standard Edition').trim(),
+        attributes: variant.attributes || {},
+        costPrice: toMoney(variant.costPrice, 0),
+        retailPrice: toMoney(variant.retailPrice, 0),
+        wholesalePrice: toMoney(variant.wholesalePrice ?? variant.retailPrice, 0),
+        memberPrice: toMoney(variant.memberPrice ?? variant.retailPrice, 0),
+        minSellingPrice: toMoney(variant.minSellingPrice ?? variant.costPrice, 0),
+        ...(variant.weightKg !== undefined && variant.weightKg !== null ? { weightKg: Number(variant.weightKg) } : {}),
+        ...(variant.dimensionsCm ? { dimensionsCm: variant.dimensionsCm } : {}),
+        lowStockThreshold: Math.max(0, Math.round(Number(variant.lowStockThreshold ?? 10))),
+        ...(variant.image ? { image: variant.image } : {}),
+        isActive: variant.isActive !== false,
+        trackInventory: variant.trackInventory !== false,
       })),
     };
 
     try {
       if (productToEdit) {
         const response = await productService.updateProduct(productToEdit.id, apiPayload);
-        updateProduct(response.data);
+        const savedVariants = response.data.variants || [];
+        const adjustmentWrites: Promise<unknown>[] = [];
+
+        for (const sourceVariant of variants) {
+          const savedVariant = savedVariants.find(
+            (candidate) => candidate.id === sourceVariant.id || candidate.sku === sourceVariant.sku
+          );
+          if (!savedVariant?.id) continue;
+          const previousVariant = productToEdit.variants.find(
+            (ov) => ov.id === savedVariant.id || ov.sku === sourceVariant.sku
+          );
+          const prevMap = previousVariant?.stockByLocation || {};
+          const nextMap = sourceVariant.stockByLocation || {};
+          const candidateLocations = new Set([
+            ...Object.keys(prevMap),
+            ...Object.keys(nextMap),
+          ]);
+
+          for (const locationId of candidateLocations) {
+            if (hasServerLocations && !validLocationIds.has(locationId)) continue;
+            const prevQty = Number(prevMap[locationId] || 0);
+            const nextQty = Number(nextMap[locationId] || 0);
+            const delta = nextQty - prevQty;
+            if (!Number.isFinite(delta) || delta === 0) continue;
+
+            if (prevQty === 0 && delta > 0) {
+              adjustmentWrites.push(
+                productService.recordOpeningBalance({
+                  locationId,
+                  variantId: savedVariant.id,
+                  quantity: delta,
+                  unitCost: toMoney(sourceVariant.costPrice, 0),
+                  idempotencyKey: `edit-open:${response.data.id}:${savedVariant.id}:${locationId}:${Date.now()}`,
+                  notes: 'Catalog edit stock allocation',
+                })
+              );
+            } else {
+              adjustmentWrites.push(
+                productService.recordInventoryAdjustment({
+                  locationId,
+                  variantId: savedVariant.id,
+                  quantityChange: delta,
+                  reason: 'Catalog Edit Stock Update',
+                  unitCost: toMoney(sourceVariant.costPrice, 0),
+                  idempotencyKey: `edit-adj:${response.data.id}:${savedVariant.id}:${locationId}:${Date.now()}`,
+                  notes: 'Stock quantity updated from Catalog Product Modal',
+                })
+              );
+            }
+          }
+        }
+
+        if (adjustmentWrites.length > 0) {
+          await Promise.all(adjustmentWrites);
+        }
+        const hydratedEdited: Product = {
+          ...response.data,
+          variants: (response.data.variants || []).map((savedVar) => {
+            const match = variants.find((v) => v.id === savedVar.id || v.sku === savedVar.sku);
+            return match ? { ...savedVar, stockByLocation: { ...match.stockByLocation } } : savedVar;
+          }),
+        };
+        updateProduct(hydratedEdited);
       } else {
         const response = await productService.createProduct(apiPayload);
-        addProduct(response.data);
 
-        // Initial stock is written only after the catalog transaction succeeds.
-        // Inventory balances remain server-authoritative; this UI never mutates them directly.
+        // Initial stock is written only after the catalog transaction succeeds,
+        // and MUST complete before local state / catalog refresh runs.
         const createdVariants = response.data.variants || [];
         const openingBalanceWrites: Promise<unknown>[] = [];
-        for (const sourceVariant of productPayload.variants) {
+        const hydratedStockBySku = new Map<string, Record<string, number>>();
+
+        for (const sourceVariant of variants) {
           const createdVariant = createdVariants.find((candidate) => candidate.sku === sourceVariant.sku);
           if (!createdVariant?.id) continue;
-          for (const [locationId, quantity] of Object.entries(sourceVariant.stockByLocation || {})) {
+          const locStockMap: Record<string, number> = {};
+
+          for (const [rawLocationId, quantity] of Object.entries(sourceVariant.stockByLocation || {})) {
             const openingQuantity = Number(quantity);
             if (!Number.isFinite(openingQuantity) || openingQuantity <= 0) continue;
+
+            let targetLocationId = rawLocationId;
+            if (!validLocationIds.has(targetLocationId)) {
+              if (hasServerLocations || !fallbackLocationId) continue;
+              targetLocationId = fallbackLocationId;
+            }
+            locStockMap[targetLocationId] = (locStockMap[targetLocationId] || 0) + openingQuantity;
+          }
+
+          hydratedStockBySku.set(sourceVariant.sku, locStockMap);
+          for (const [locationId, openingQuantity] of Object.entries(locStockMap)) {
             openingBalanceWrites.push(
               productService.recordOpeningBalance({
                 locationId,
                 variantId: createdVariant.id,
                 quantity: openingQuantity,
-                unitCost: Number(sourceVariant.costPrice).toFixed(2),
+                unitCost: toMoney(sourceVariant.costPrice, 0),
                 idempotencyKey: `opening:${response.data.id}:${createdVariant.id}:${locationId}`,
                 notes: 'Merchant catalog onboarding opening stock',
               })
             );
           }
         }
-        if (openingBalanceWrites.length > 0) await Promise.all(openingBalanceWrites);
+
+        if (openingBalanceWrites.length > 0) {
+          await Promise.all(openingBalanceWrites);
+        }
+
+        const hydratedCreated: Product = {
+          ...response.data,
+          variants: (response.data.variants || []).map((v) => ({
+            ...v,
+            stockByLocation: hydratedStockBySku.get(v.sku) || v.stockByLocation || {},
+          })),
+        };
+        addProduct(hydratedCreated);
       }
       onClose();
     } catch (error) {

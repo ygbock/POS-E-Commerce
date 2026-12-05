@@ -396,6 +396,9 @@ export class OrderRepository {
     if (!organizationId || typeof organizationId !== 'string' || organizationId.trim() === '') {
       throw new Error('TENANT_REQUIRED: organization_id is required to find an order.');
     }
+    const normalizedLookup = idOrOrderNumber.trim().replace(/^#+/, '');
+    if (!normalizedLookup) return null;
+
     const db = this.getClient(client);
     const orderRes = await db.query<any>(
       `SELECT id, organization_id, location_id, customer_id, order_number,
@@ -406,9 +409,9 @@ export class OrderRepository {
               pos_session_id, idempotency_key, created_at, updated_at
          FROM orders
         WHERE organization_id = $2
-          AND (id = $1 OR order_number = $1)
+          AND (id = $1 OR UPPER(order_number) = UPPER($1))
         LIMIT 1`,
-      [idOrOrderNumber, organizationId],
+      [normalizedLookup, organizationId],
     );
     if (orderRes.rows.length === 0) return null;
 
@@ -508,5 +511,77 @@ export class OrderRepository {
 
     const res = await db.query<any>(query, params);
     return res.rows.map(mapOrderRow);
+  }
+
+  async listReturnEligibleSales(
+    options: {
+      orgId: string;
+      query?: string;
+      limit?: number;
+    },
+    client?: DatabaseClient
+  ): Promise<
+    Array<
+      OrderRecord & {
+        customer_name?: string | null;
+        location_name?: string | null;
+        payment_method?: string | null;
+        items_count: number;
+        refunded_amount: string;
+      }
+    >
+  > {
+    if (!options.orgId || typeof options.orgId !== 'string' || options.orgId.trim() === '') {
+      throw new Error('TENANT_REQUIRED: orgId is required to list sales.');
+    }
+    const db = this.getClient(client);
+    const limit = Math.min(Math.max(Number(options.limit) || 20, 1), 50);
+    const params: any[] = [options.orgId];
+    const conditions: string[] = [
+      'o.organization_id = $1',
+      `o.status IN ('Completed', 'Delivered', 'Refunded')`,
+      `o.payment_status IN ('Paid', 'Partially Refunded', 'Refunded')`,
+    ];
+
+    if (options.query && options.query.trim()) {
+      const q = `%${options.query.trim().replace(/^#+/, '')}%`;
+      params.push(q);
+      const idx = params.length;
+      conditions.push(`(o.order_number ILIKE $${idx} OR o.id ILIKE $${idx} OR COALESCE(c.name, '') ILIKE $${idx})`);
+    }
+
+    params.push(limit);
+    const limitIdx = params.length;
+
+    const res = await db.query<any>(
+      `SELECT o.id, o.organization_id, o.location_id, o.customer_id, o.order_number,
+              o.source, o.channel, o.fulfillment_method,
+              o.subtotal, o.discount_amount, o.discount_code,
+              o.tax_amount, o.shipping_fee, o.total_amount, o.total_cost_amount,
+              o.payment_status, o.status, o.cashier_name, o.tracking_number, o.carrier_name, o.notes,
+              o.pos_session_id, o.created_at, o.updated_at,
+              c.name AS customer_name,
+              l.name AS location_name,
+              p.payment_method,
+              COALESCE((SELECT COUNT(*)::int FROM order_items oi WHERE oi.order_id = o.id), 0) AS items_count,
+              COALESCE((SELECT SUM(pr.refund_amount) FROM pos_returns pr WHERE pr.order_id = o.id AND pr.organization_id = o.organization_id), 0) AS refunded_amount
+         FROM orders o
+         LEFT JOIN customers c ON c.id = o.customer_id AND c.organization_id = o.organization_id
+         LEFT JOIN locations l ON l.id = o.location_id AND l.organization_id = o.organization_id
+         LEFT JOIN payments p ON p.order_id = o.id AND p.organization_id = o.organization_id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY o.created_at DESC
+        LIMIT $${limitIdx}`,
+      params
+    );
+
+    return res.rows.map((row: any) => ({
+      ...mapOrderRow(row),
+      customer_name: row.customer_name || null,
+      location_name: row.location_name || null,
+      payment_method: row.payment_method || null,
+      items_count: Number(row.items_count || 0),
+      refunded_amount: parseExactMoney((row.refunded_amount ?? 0).toString(), 'refunded_amount'),
+    }));
   }
 }
